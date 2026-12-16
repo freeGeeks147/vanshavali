@@ -85,6 +85,12 @@ class FamilyEditor(private val graph: FamilyGraph, private val newId: () -> Long
         return ChangeSet(upsertPersons = children, deletePersonIds = setOf(id), deleteMarriageIds = marriages.toSet())
     }
 
+    /** Changes the wedding date of [marriageId]. */
+    fun setWeddingDate(marriageId: Long, year: Int?, month: Int?, day: Int?): ChangeSet {
+        val m = graph.marriages.firstOrNull { it.id == marriageId } ?: return ChangeSet.EMPTY
+        return ChangeSet(upsertMarriages = listOf(m.copy(marriageYear = year, marriageMonth = month, marriageDay = day)))
+    }
+
     fun marry(a: Long, b: Long, year: Int? = null): ChangeSet {
         if (a == b || graph.isMarried(a, b)) return ChangeSet.EMPTY
         return ChangeSet(upsertMarriages = listOf(Marriage(freshMarriageId(), a, b, year).normalized()))
@@ -179,7 +185,7 @@ class FamilyEditor(private val graph: FamilyGraph, private val newId: () -> Long
         val marriages = backup.marriages.mapNotNull { m ->
             val x = map[m.partner1Id] ?: return@mapNotNull null
             val y = map[m.partner2Id] ?: return@mapNotNull null
-            Marriage(freshMarriageId(), x, y, m.marriageYear).normalized()
+            m.copy(id = freshMarriageId(), partner1Id = x, partner2Id = y).normalized()
         }
         val deletions = if (replaceExisting) {
             ChangeSet(deletePersonIds = graph.people.map { it.id }.toSet(), deleteMarriageIds = graph.marriages.map { it.id }.toSet())

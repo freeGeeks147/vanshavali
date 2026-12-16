@@ -7,7 +7,8 @@ rules_version = '2';
 //  - Only members of a family can read its tree.
 //  - Owners and editors can change the tree; viewers can only read.
 //  - Only the owner can invite people, change roles or remove members.
-//  - A person can join a family only with a valid, unexpired invite code.
+//  - A person can join a family only with a valid, unexpired invite code, or because an editor
+//    added their mobile number to the tree (a "phone invite") and they signed in with that number.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -33,6 +34,10 @@ service cloud.firestore {
       let invite = get(/databases/$(database)/documents/invites/$(code)).data;
       return invite.familyId == fid && invite.role == newRole && invite.expiresAt > request.time;
     }
+    function validPhoneInvite(fid, newRole) {
+      let invite = get(/databases/$(database)/documents/phoneInvites/$(request.auth.token.phone_number + '_' + fid)).data;
+      return invite.familyId == fid && invite.role == newRole;
+    }
     function shortText(field, max) {
       return !(field in request.resource.data) || request.resource.data[field] == null
         || (request.resource.data[field] is string && request.resource.data[field].size() <= max);
@@ -41,7 +46,9 @@ service cloud.firestore {
       let d = request.resource.data;
       return d.keys().hasOnly(['givenName', 'surname', 'gender', 'birthYear', 'deathYear', 'isLiving',
                                'fatherId', 'motherId', 'gotra', 'nativePlace', 'kuldevta', 'notes',
+                               'phone', 'birthMonth', 'birthDay', 'deathMonth', 'deathDay', 'deathTithi',
                                'updatedAt', 'updatedBy'])
+        && shortText('phone', 20) && shortText('deathTithi', 5)
         && d.givenName is string && d.givenName.size() <= 100
         && shortText('surname', 100) && shortText('gotra', 100) && shortText('nativePlace', 200)
         && shortText('kuldevta', 200) && shortText('notes', 5000)
@@ -49,7 +56,8 @@ service cloud.firestore {
     }
     function validMarriage() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['partner1Id', 'partner2Id', 'marriageYear', 'updatedAt', 'updatedBy'])
+      return d.keys().hasOnly(['partner1Id', 'partner2Id', 'marriageYear', 'marriageMonth', 'marriageDay',
+                               'updatedAt', 'updatedBy'])
         && d.partner1Id is int && d.partner2Id is int && d.updatedBy == request.auth.uid;
     }
 
@@ -65,16 +73,21 @@ service cloud.firestore {
 
       match /members/{uid} {
         allow read: if isMember(fid);
-        // Joining: either the owner registering themselves when creating the family,
-        // or anyone with a valid invite code for the role in that code.
+        // Joining: the owner registering themselves when creating the family, anyone with a
+        // valid invite code for the role in that code, or someone whose number was added to the tree.
         allow create: if signedIn() && uid == request.auth.uid
-          && request.resource.data.keys().hasOnly(['role', 'name', 'invite', 'joinedAt'])
+          && request.resource.data.keys().hasOnly(['role', 'name', 'invite', 'joinedAt', 'personId'])
           && (
             (request.resource.data.role == 'owner'
               && getAfter(/databases/$(database)/documents/families/$(fid)).data.ownerUid == request.auth.uid)
-            || (request.resource.data.role in ['editor', 'viewer']
+            || (request.resource.data.role in ['editor', 'viewer'] && 'invite' in request.resource.data
               && validInvite(fid, request.resource.data.invite, request.resource.data.role))
+            || (request.resource.data.role in ['editor', 'viewer'] && !('invite' in request.resource.data)
+              && validPhoneInvite(fid, request.resource.data.role))
           );
+        // Members can change their own name and say which person in the tree they are.
+        allow update: if signedIn() && uid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'personId']);
         // The owner can change other members between editor and viewer.
         allow update: if isOwner(fid) && uid != request.auth.uid
           && request.resource.data.role in ['editor', 'viewer']
@@ -106,6 +119,23 @@ service cloud.firestore {
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.role in ['editor', 'viewer'];
       allow delete: if signedIn() && isOwner(resource.data.familyId);
+    }
+
+    // Phone invites, one per number and family: "{phone}_{familyId}". Editors write them when they
+    // add someone's mobile number; only the person with that number can read theirs.
+    match /phoneInvites/{id} {
+      allow get, list: if signedIn() && resource.data.phone == request.auth.token.phone_number;
+      allow create, update: if signedIn()
+        && id == request.resource.data.phone + '_' + request.resource.data.familyId
+        && canEdit(request.resource.data.familyId)
+        && request.resource.data.keys().hasOnly(['phone', 'familyId', 'familyName', 'personId', 'personName',
+                                                 'role', 'invitedBy', 'createdAt'])
+        && request.resource.data.role in ['editor', 'viewer']
+        && request.resource.data.invitedBy == request.auth.uid
+        && request.resource.data.phone is string && request.resource.data.phone.size() <= 20
+        && shortText('familyName', 100) && shortText('personName', 200);
+      allow delete: if signedIn() && (resource.data.phone == request.auth.token.phone_number
+        || canEdit(resource.data.familyId));
     }
   }
 }

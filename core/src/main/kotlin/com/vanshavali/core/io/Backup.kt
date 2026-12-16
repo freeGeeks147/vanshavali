@@ -63,7 +63,7 @@ object BackupCodec {
             marriages = backup.marriages.mapIndexedNotNull { i, m ->
                 val a = map[m.partner1Id] ?: return@mapIndexedNotNull null
                 val b = map[m.partner2Id] ?: return@mapIndexedNotNull null
-                Marriage(firstMarriageId + i, a, b, m.marriageYear).normalized()
+                m.copy(id = firstMarriageId + i, partner1Id = a, partner2Id = b).normalized()
             },
         )
     }

@@ -38,6 +38,9 @@ class FamilyRepository(private val store: FamilyStore) {
 
     suspend fun unlink(a: Long, b: Long) = store.apply(editor().unlink(a, b))
 
+    suspend fun setWeddingDate(marriageId: Long, year: Int?, month: Int?, day: Int?) =
+        store.apply(editor().setWeddingDate(marriageId, year, month, day))
+
     suspend fun exportBackup(): FamilyBackup {
         val graph = store.snapshot()
         return FamilyBackup(exportedAt = Instant.now().toString(), persons = graph.people, marriages = graph.marriages)

@@ -66,12 +66,21 @@ fun personSummary(graph: FamilyGraph, person: Person): String = listOfNotNull(
 ).joinToString(" · ")
 
 @Composable
-fun PersonListItem(graph: FamilyGraph, person: Person, onClick: () -> Unit, trailing: @Composable (() -> Unit)? = null) {
+fun PersonListItem(
+    graph: FamilyGraph,
+    person: Person,
+    onClick: () -> Unit,
+    trailing: @Composable (() -> Unit)? = null,
+    /** How the person is related to the user, e.g. "Chacha (father's brother)". */
+    relation: String? = null,
+) {
+    val summary = personSummary(graph, person)
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
         leadingContent = { PersonAvatar(person) },
         headlineContent = { Text(person.displayName) },
-        supportingContent = personSummary(graph, person).takeIf { it.isNotEmpty() }?.let { { Text(it) } },
+        overlineContent = relation?.let { { Text(it, color = MaterialTheme.colorScheme.primary) } },
+        supportingContent = summary.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
         trailingContent = trailing,
     )
 }

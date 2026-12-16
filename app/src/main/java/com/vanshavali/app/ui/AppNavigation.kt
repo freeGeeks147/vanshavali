@@ -19,6 +19,7 @@ import com.vanshavali.app.ui.screens.RelationshipScreen
 import com.vanshavali.app.ui.screens.SharingScreen
 import com.vanshavali.app.ui.screens.TreeMode
 import com.vanshavali.app.ui.screens.TreeScreen
+import com.vanshavali.app.ui.screens.UpcomingScreen
 import com.vanshavali.core.graph.RelationKind
 
 object Routes {
@@ -30,6 +31,7 @@ object Routes {
     const val GOTRA = "gotra?a={a}"
     const val BACKUP = "backup"
     const val SHARING = "sharing"
+    const val UPCOMING = "upcoming"
 
     fun person(id: Long) = "person/$id"
     fun edit(id: Long? = null, of: Long? = null, rel: RelationKind? = null) =
@@ -61,6 +63,9 @@ fun AppNavigation() {
                 snackbar = snackbar,
                 onOpenPerson = { nav.navigate(Routes.person(it)) },
                 onAddPerson = { nav.navigate(Routes.edit()) },
+                onEditPerson = { nav.navigate(Routes.edit(id = it)) },
+                onAddRelative = { id, kind -> nav.navigate(Routes.edit(of = id, rel = kind)) },
+                onUpcoming = { nav.navigate(Routes.UPCOMING) },
                 onRelationship = { nav.navigate(Routes.relation()) },
                 onGotra = { nav.navigate(Routes.gotra()) },
                 onBackup = { nav.navigate(Routes.BACKUP) },
@@ -80,6 +85,7 @@ fun AppNavigation() {
                 onTree = { mode -> nav.navigate(Routes.tree(id, mode)) },
                 onRelationship = { nav.navigate(Routes.relation(a = id)) },
                 onGotra = { nav.navigate(Routes.gotra(a = id)) },
+                onSharing = { nav.navigate(Routes.SHARING) },
             )
         }
         composable(Routes.EDIT, arguments = listOf(longArg("id"), longArg("of"), stringArg("rel", ""))) { entry ->
@@ -123,6 +129,9 @@ fun AppNavigation() {
         }
         composable(Routes.BACKUP) {
             BackupScreen(vm = vm, snackbar = snackbar, onBack = { nav.popBackStack() })
+        }
+        composable(Routes.UPCOMING) {
+            UpcomingScreen(vm = vm, onBack = { nav.popBackStack() }, onOpenPerson = { nav.navigate(Routes.person(it)) })
         }
         composable(Routes.SHARING) {
             SharingScreen(snackbar = snackbar, onBack = { nav.popBackStack() })

@@ -49,6 +49,20 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vanshavali.app.R
 import com.vanshavali.app.ui.FamilyViewModel
+import com.vanshavali.app.ui.INSTALL_URL
+import com.vanshavali.app.ui.Phones
+import com.vanshavali.app.ui.Share
+import com.vanshavali.app.ui.components.DayMonthDialog
+import com.vanshavali.app.ui.components.dayMonthLabel
+import com.vanshavali.app.ui.components.hinduDateLabel
+import com.vanshavali.core.calendar.FamilyCalendar
+import com.vanshavali.core.kinship.Relationship
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import com.vanshavali.app.ui.components.PersonAvatar
 import com.vanshavali.app.ui.components.PersonListItem
 import com.vanshavali.app.ui.components.PersonPickerDialog
@@ -71,9 +85,18 @@ fun PersonDetailScreen(
     onTree: (TreeMode) -> Unit,
     onRelationship: () -> Unit,
     onGotra: () -> Unit,
+    onSharing: () -> Unit,
 ) {
     val graph by vm.graph.collectAsStateWithLifecycle()
     val canEdit by vm.canEdit.collectAsStateWithLifecycle()
+    val me by vm.me.collectAsStateWithLifecycle()
+    val relations by vm.relationsToMe.collectAsStateWithLifecycle()
+    val purnimanta by vm.purnimanta.collectAsStateWithLifecycle()
+    val isShared by vm.isShared.collectAsStateWithLifecycle()
+    val familyName by vm.familyName.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var inviting by remember { mutableStateOf(false) }
+    var weddingOf by remember { mutableStateOf<Long?>(null) }
     val g = graph
     val person = g?.get(personId)
     var confirmDelete by remember { mutableStateOf(false) }
@@ -110,7 +133,22 @@ fun PersonDetailScreen(
         if (g == null || person == null) {
             Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
         } else Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
-            ProfileCard(g, person)
+            ProfileCard(g, person, relations[personId], purnimanta, isMe = me == personId)
+
+            // Daily actions: call, wish or invite this relative.
+            FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val phone = person.phone
+                if (person.isLiving && phone != null && me != personId) {
+                    FilledTonalButton(onClick = { Share.call(context, phone) }) { Text(stringResource(R.string.call)) }
+                    FilledTonalButton(onClick = { Share.whatsApp(context, phone, "") }) { Text(stringResource(R.string.whatsapp)) }
+                }
+                if (person.isLiving && me != personId && canEdit) {
+                    Button(onClick = { inviting = true }) { Text(stringResource(R.string.invite_on_whatsapp)) }
+                }
+                if (me != personId && person.isLiving) {
+                    OutlinedButton(onClick = { vm.setMe(personId) }) { Text(stringResource(R.string.this_is_me)) }
+                }
+            }
 
             FlowRow(
                 Modifier.padding(horizontal = 16.dp),
@@ -136,6 +174,7 @@ fun PersonDetailScreen(
                 title = stringResource(R.string.spouses),
                 canEdit = canEdit, graph = g, people = g.spouses(personId), selfId = personId,
                 onOpen = onOpenPerson, onUnlink = { vm.unlink(personId, it) },
+                onWeddingDate = { spouseId -> weddingOf = spouseId },
                 addActions = listOf(RelationKind.SPOUSE),
                 onAdd = onAddRelative, onLink = { title, kinds -> linking = title to kinds },
             )
@@ -169,6 +208,36 @@ fun PersonDetailScreen(
         )
     }
 
+    if (inviting && person != null) {
+        InviteDialog(
+            person = person,
+            isShared = isShared,
+            familyName = familyName,
+            onDismiss = { inviting = false },
+            onCreateFamily = { inviting = false; onSharing() },
+            onSend = { phone ->
+                inviting = false
+                // Saving (even unchanged) makes sure the family's phone invite for this number exists.
+                vm.save(person.copy(phone = phone), isNew = false, ofId = null, kind = null) {}
+                val text = context.getString(R.string.invite_whatsapp_text, person.givenName, familyName ?: "", INSTALL_URL, Phones.pretty(phone))
+                Share.whatsApp(context, phone, text)
+            },
+        )
+    }
+
+    val spouseId = weddingOf
+    val marriage = spouseId?.let { s -> g?.marriages?.firstOrNull { setOf(it.partner1Id, it.partner2Id) == setOf(personId, s) } }
+    if (marriage != null) {
+        DayMonthDialog(
+            title = stringResource(R.string.wedding_date),
+            initialMonth = marriage.marriageMonth, initialDay = marriage.marriageDay, initialYear = marriage.marriageYear,
+            askYear = true,
+            onDismiss = { weddingOf = null },
+            onClear = { vm.setWeddingDate(marriage.id, marriage.marriageYear, null, null); weddingOf = null },
+            onPick = { m, d, y -> vm.setWeddingDate(marriage.id, y, m, d); weddingOf = null },
+        )
+    }
+
     val link = linking
     if (link != null && g != null) {
         val (sectionTitle, kinds) = link
@@ -188,12 +257,16 @@ fun PersonDetailScreen(
 }
 
 @Composable
-private fun ProfileCard(g: FamilyGraph, person: Person) {
+private fun ProfileCard(g: FamilyGraph, person: Person, relation: Relationship?, purnimanta: Boolean, isMe: Boolean) {
     Card(Modifier.fillMaxWidth().padding(16.dp)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             PersonAvatar(person, 64.dp)
             Column(Modifier.padding(start = 16.dp)) {
                 Text(person.displayName, style = MaterialTheme.typography.headlineSmall)
+                when {
+                    isMe -> Text(stringResource(R.string.this_is_you), color = MaterialTheme.colorScheme.primary)
+                    relation != null -> Text(stringResource(R.string.your_relation, relationText(relation)), color = MaterialTheme.colorScheme.primary)
+                }
                 val status = if (person.isLiving) "" else stringResource(R.string.late_marker)
                 if (person.lifeSpan.isNotEmpty() || status.isNotEmpty()) {
                     Text(listOf(person.lifeSpan, status).filter { it.isNotEmpty() }.joinToString(" · "))
@@ -215,6 +288,15 @@ private fun ProfileCard(g: FamilyGraph, person: Person) {
             GotraAdvisor.marriedGotra(g, person.id)?.let { married ->
                 if (married != gotra) InfoRow(stringResource(R.string.married_gotra), married)
             }
+            dayMonthLabel(person.birthMonth, person.birthDay, person.birthYear)?.let { InfoRow(stringResource(R.string.birthday), it) }
+            if (!person.isLiving) {
+                dayMonthLabel(person.deathMonth, person.deathDay, person.deathYear)?.let { InfoRow(stringResource(R.string.date_of_passing), it) }
+                remember(person) { FamilyCalendar.deathTithi(person) }?.let { (tithi, estimated) ->
+                    val label = hinduDateLabel(tithi, purnimanta)
+                    InfoRow(stringResource(R.string.tithi_of_passing), if (estimated) stringResource(R.string.tithi_estimated, label) else label)
+                }
+            }
+            person.phone?.let { InfoRow(stringResource(R.string.mobile_number), Phones.pretty(it)) }
             person.nativePlace?.let { InfoRow(stringResource(R.string.native_place), it) }
             person.kuldevta?.let { InfoRow(stringResource(R.string.kuldevta), it) }
             person.notes?.let { InfoRow(stringResource(R.string.notes), it) }
@@ -244,6 +326,7 @@ private fun RelativesSection(
     selfId: Long,
     onOpen: (Long) -> Unit,
     onUnlink: ((Long) -> Unit)?,
+    onWeddingDate: ((Long) -> Unit)? = null,
     addActions: List<RelationKind>,
     onAdd: (RelationKind) -> Unit,
     onLink: (String, List<RelationKind>) -> Unit,
@@ -256,6 +339,12 @@ private fun RelativesSection(
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more)) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        if (onWeddingDate != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.wedding_date)) },
+                                onClick = { menu = false; onWeddingDate(p.id) },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.remove_link)) },
                             onClick = { menu = false; unlink(p.id) },
@@ -294,3 +383,53 @@ fun relationLabel(kind: RelationKind): String = stringResource(
         RelationKind.SISTER -> R.string.rel_sister
     },
 )
+
+/** "Chacha (चाचा)" style text for how someone is related to the user, in the app's language. */
+@Composable
+fun relationText(relation: Relationship): String {
+    val hindi = relation.hindi
+    val inHindi = LocalConfiguration.current.locales[0].language == "hi"
+    return when {
+        hindi != null && inHindi -> hindi.devanagari
+        hindi != null -> "${hindi.roman} (${relation.english})"
+        else -> relation.english
+    }
+}
+
+@Composable
+private fun InviteDialog(
+    person: Person,
+    isShared: Boolean,
+    familyName: String?,
+    onDismiss: () -> Unit,
+    onCreateFamily: () -> Unit,
+    onSend: (String) -> Unit,
+) {
+    var phone by remember { mutableStateOf(person.phone?.let { Phones.pretty(it) } ?: "") }
+    val normalized = Phones.normalize(phone)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.invite_person, person.givenName)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!isShared) {
+                    Text(stringResource(R.string.invite_needs_family))
+                } else {
+                    Text(stringResource(R.string.invite_person_explain, person.givenName, familyName ?: ""))
+                    OutlinedTextField(
+                        value = phone, onValueChange = { phone = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }.take(18) },
+                        label = { Text(stringResource(R.string.mobile_number)) },
+                        prefix = { if (!phone.trim().startsWith("+")) Text("+91 ") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (!isShared) TextButton(onClick = onCreateFamily) { Text(stringResource(R.string.create_family)) }
+            else TextButton(onClick = { normalized?.let(onSend) }, enabled = normalized != null) { Text(stringResource(R.string.send_on_whatsapp)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
