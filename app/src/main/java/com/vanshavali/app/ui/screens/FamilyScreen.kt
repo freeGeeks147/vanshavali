@@ -77,6 +77,7 @@ import com.vanshavali.app.ui.components.AddCard
 import com.vanshavali.app.ui.components.AddRelativeDialog
 import com.vanshavali.app.ui.components.Connector
 import com.vanshavali.app.ui.components.CoupleLink
+import com.vanshavali.app.ui.components.NameAndGender
 import com.vanshavali.app.ui.components.PersonCard
 import com.vanshavali.app.ui.components.PersonPickerDialog
 import com.vanshavali.app.ui.components.dayMonthLabel
