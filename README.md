@@ -32,8 +32,9 @@ and it still works without internet. Switching sharing on needs a one-time Fireb
 
 Every push to `main` is built by GitHub (`.github/workflows/build-apk.yml`), published on the
 repository's **Releases** page. Relatives install from the public page **https://vanshavali-3dc0a.web.app**
-(the link the app's WhatsApp invitations send); it holds the APK and is published to Firebase Hosting
-(automatically from the build once the deploy variables in the workflow are set, by hand until then).
+(the link the app's WhatsApp invitations send), served by Firebase Hosting. Its download button
+fetches `vanshavali.apk` from the latest GitHub release, which only works for people outside the
+repository when the repository (or a release copy of it) is public.
 
 ## Run it from Android Studio
 
@@ -74,7 +75,7 @@ app/    Android app (Kotlin, Jetpack Compose, Material 3, Room database)
   ui/        ViewModels, navigation, theme, screens
 tools/gen_strings.py   Generates the English + Hindi strings.xml from one table
 firestore.rules        Cloud security rules for Firestore
-web/                   Install page for relatives (Firebase Hosting, with the APK)
+web/                   Install page for relatives (Firebase Hosting)
 docs/FIREBASE_SETUP.md Switching on family sharing
 docs/PRODUCT_PLAN.md   Vision, roadmap, privacy and legal notes
 ```

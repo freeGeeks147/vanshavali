@@ -42,7 +42,10 @@ jobs:
         run: ./gradlew :app:assembleDebug --stacktrace
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk vanshavali-${{ github.run_number }}.apk
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk vanshavali-${{ github.run_number }}.apk
+          # Same file under a fixed name, so ".../releases/latest/download/vanshavali.apk" always gets the newest.
+          cp app/build/outputs/apk/debug/app-debug.apk vanshavali.apk
 
       # Firebase phone login only accepts APKs signed with the shared key (its SHA fingerprints are
       # registered in Firebase), so say clearly which key this build was signed with.
@@ -70,7 +73,9 @@ jobs:
           body: |
             Install on Android 8.0 or newer: open this page on your phone, tap the .apk file below,
             and allow your browser to "install unknown apps" when asked.
-          files: vanshavali-${{ github.run_number }}.apk
+          files: |
+            vanshavali-${{ github.run_number }}.apk
+            vanshavali.apk
 
       - name: Sign in to Google
         if: github.ref == 'refs/heads/main' && vars.FIREBASE_WIF_PROVIDER != ''
@@ -82,5 +87,4 @@ jobs:
       - name: Publish install page and security rules
         if: github.ref == 'refs/heads/main' && vars.FIREBASE_WIF_PROVIDER != ''
         run: |
-          cp vanshavali-${{ github.run_number }}.apk web/vanshavali.apk
           npx --yes firebase-tools@14 deploy --only hosting,firestore:rules --project vanshavali-3dc0a --non-interactive
