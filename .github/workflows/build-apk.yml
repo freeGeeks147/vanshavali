@@ -38,6 +38,18 @@ jobs:
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk vanshavali-${{ github.run_number }}.apk
 
+      # Firebase phone login only accepts APKs signed with the shared key (its SHA fingerprints are
+      # registered in Firebase), so say clearly which key this build was signed with.
+      - name: Check signing key
+        run: |
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$apksigner" verify --print-certs vanshavali-${{ github.run_number }}.apk | tee certs.txt
+          if grep -qi 'SHA-256 digest: ddec4a09d28e7669b7e7d71f626a8545fec6079b2fbad5b05147bccadb52533a' certs.txt; then
+            echo "Signed with the shared Vanshavali key."
+          else
+            echo "::warning::APK is NOT signed with the shared Vanshavali key. Add the VANSHAVALI_KEYSTORE_PASSWORD secret, or phone login will fail."
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: vanshavali-apk
