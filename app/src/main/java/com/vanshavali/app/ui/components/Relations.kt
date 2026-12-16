@@ -52,6 +52,7 @@ fun relationWord(relation: Relationship): String {
     return when {
         hindi != null && inHindi() -> hindi.devanagari
         hindi != null -> hindi.roman.substringBefore(" (")
-        else -> relation.english
+        // Short enough for a card: "great-grandfather" rather than "paternal great-grandfather".
+        else -> relation.english.removePrefix("paternal ").removePrefix("maternal ")
     }
 }

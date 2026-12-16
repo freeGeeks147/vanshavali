@@ -1,0 +1,115 @@
+package com.vanshavali.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** The app without the cloud or background work, so tests never touch real servers. */
+class OfflineTestApp : VanshavaliApp() {
+    override val useCloud: Boolean = false
+    override fun startBackgroundWork() {}
+}
+
+/**
+ * The whole app as a new user meets it: start a family, add relatives, move around, look at the
+ * example of 10 families and its QR code. Saves pictures to build/screenshots.
+ */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = OfflineTestApp::class, qualifiers = "w411dp-h891dp-xhdpi")
+class AppFlowTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    private fun snap(name: String) {
+        compose.waitForIdle()
+        val dir = File(System.getProperty("screenshots.dir") ?: "build/screenshots").apply { mkdirs() }
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun waitFor(text: String) {
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun addRelative(card: String, name: String, choice: String? = null) {
+        compose.onNodeWithText(card).performScrollTo().performClick()
+        compose.waitForIdle()
+        if (choice != null) compose.onNodeWithText(choice).performClick()
+        compose.onNodeWithText("Name").performTextInput(name)
+        compose.onNodeWithText("Add").performClick()
+        waitFor(name)
+    }
+
+    @Test
+    fun newUserBuildsAFamily() {
+        waitFor("Start my family tree")
+        snap("20-app-first-start")
+
+        compose.onNodeWithText("Name").performTextInput("Ravi")
+        compose.onNodeWithText("Surname").performTextInput("Kumar")
+        compose.onNodeWithText("Male").performClick()
+        compose.onNodeWithText("Start my family tree").performClick()
+        waitFor("Parents of Ravi")
+        snap("21-app-just-me")
+
+        addRelative("Father", "Mohan")
+        addRelative("Mother", "Sita")
+        addRelative("Wife", "Pooja")
+        addRelative("Son / Daughter", "Anya", choice = "Daughter")
+        addRelative("Brother / Sister", "Vikram", choice = "Brother")
+        snap("22-app-five-added")
+        // Relations are worked out for the user: Mohan is Pita, Anya is Beti.
+        compose.onNodeWithText("Pita").assertExists()
+        compose.onNodeWithText("Beti").assertExists()
+
+        // Tap the father: his family is shown; his children are Ravi and Vikram.
+        compose.onNodeWithContentDescription("Mohan Kumar").performScrollTo().performClick()
+        waitFor("Children of Mohan")
+        assertTrue(compose.onAllNodesWithText("Vikram").fetchSemanticsNodes().isNotEmpty())
+        snap("23-app-father")
+
+        compose.onNodeWithText("Back to me").performClick()
+        waitFor("Parents of Ravi")
+    }
+
+    @Test
+    fun exampleFamilyAndQr() {
+        waitFor("See an example family")
+        compose.onNodeWithText("See an example family").performClick()
+        waitFor("Example: 10 families")
+        snap("24-app-example-home")
+
+        compose.onNodeWithContentDescription("Suresh Sharma").performClick()
+        waitFor("Children of Suresh")
+        compose.onNodeWithContentDescription("Kamla Sharma").performClick()
+        waitFor("Children of Kamla")
+        snap("25-app-example-dadi")
+
+        compose.onNodeWithText("QR code").performScrollTo().performClick()
+        waitFor("This is only an example QR code; it joins nothing.")
+        snap("26-app-example-qr")
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        compose.onNodeWithText("Close example").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Start my family tree")).fetchSemanticsNodes().isNotEmpty() }
+    }
+}

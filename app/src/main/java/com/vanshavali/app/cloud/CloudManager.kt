@@ -81,9 +81,9 @@ sealed interface JoinResult {
  * here touches Firebase.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class CloudManager(context: Context, scope: CoroutineScope) {
+class CloudManager(context: Context, scope: CoroutineScope, enabled: Boolean = true) {
 
-    val isAvailable: Boolean = FirebaseApp.getApps(context).isNotEmpty()
+    val isAvailable: Boolean = enabled && FirebaseApp.getApps(context).isNotEmpty()
 
     private val auth: FirebaseAuth get() = FirebaseAuth.getInstance()
     private val db: FirebaseFirestore get() = FirebaseFirestore.getInstance()
@@ -147,7 +147,7 @@ class CloudManager(context: Context, scope: CoroutineScope) {
     val activeRole: StateFlow<Role?> = activeMember.map { it?.role }.stateIn(scope, SharingStarted.Eagerly, null)
 
     /** The signed-in mobile number, e.g. "+919876543210". */
-    val myPhone: String? get() = auth.currentUser?.phoneNumber?.takeIf { isAvailable }
+    val myPhone: String? get() = if (!isAvailable) null else auth.currentUser?.phoneNumber
 
     /** Families joined automatically at the last sign-in (for a welcome message). */
     val autoJoined = MutableStateFlow<List<String>>(emptyList())

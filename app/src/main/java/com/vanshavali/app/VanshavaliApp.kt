@@ -20,16 +20,23 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class VanshavaliApp : Application() {
+open class VanshavaliApp : Application() {
 
     val appScope = MainScope()
 
     override fun onCreate() {
         super.onCreate()
-        Reminders.schedule(this)
-        // Quietly sign in and keep the family in the cloud, so relatives can join by QR code.
-        appScope.launch { cloud.keepFamilyInCloud(phoneStore, settings) }
+        startBackgroundWork()
     }
+
+    /** Morning reminders, and the cloud: quietly sign in and keep the family there for QR sharing. */
+    protected open fun startBackgroundWork() {
+        runCatching { Reminders.schedule(this) }
+        appScope.launch { runCatching { cloud.keepFamilyInCloud(phoneStore, settings) } }
+    }
+
+    /** False in tests, so they never touch the real cloud. */
+    protected open val useCloud: Boolean = true
 
     /** Small settings shared by the screens and the cloud set-up ("who am I" in the phone's tree). */
     val settings by lazy { getSharedPreferences("settings", Context.MODE_PRIVATE) }
@@ -40,7 +47,7 @@ class VanshavaliApp : Application() {
     /** The tree kept only on this phone (used until the cloud family is ready, or without internet). */
     val phoneStore: RoomFamilyStore by lazy { RoomFamilyStore(FamilyDatabase.create(this).familyDao()) }
 
-    val cloud: CloudManager by lazy { CloudManager(this, appScope) }
+    val cloud: CloudManager by lazy { CloudManager(this, appScope, enabled = useCloud) }
 
     /** True while the user is looking around the example family. */
     val exampleMode = MutableStateFlow(false)

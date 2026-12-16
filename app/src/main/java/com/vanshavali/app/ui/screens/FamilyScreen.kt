@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -74,6 +75,8 @@ import com.vanshavali.app.ui.FamilyViewModel
 import com.vanshavali.app.ui.Phones
 import com.vanshavali.app.ui.Share
 import com.vanshavali.app.ui.components.AddCard
+import com.vanshavali.app.ui.components.CARD
+import com.vanshavali.app.ui.components.LINK
 import com.vanshavali.app.ui.components.AddRelativeDialog
 import com.vanshavali.app.ui.components.Connector
 import com.vanshavali.app.ui.components.CoupleLink
@@ -278,8 +281,11 @@ fun FamilyNavigator(
             }
             Connector()
         }
-        // The person and their spouse
+        // The person and their spouse. An empty space as wide as the spouse's keeps the person
+        // in the middle, under the line from their parents.
+        val spouseSlot = close.spouses.isNotEmpty() || canEdit
         CenteredRow {
+            if (spouseSlot) Spacer(Modifier.width(CARD + LINK))
             PersonCard(p, relationOf(p, meId, relations), {}, big = true)
             close.spouses.forEach { s ->
                 CoupleLink()
@@ -287,7 +293,7 @@ fun FamilyNavigator(
             }
             if (close.spouses.isEmpty() && canEdit) {
                 CoupleLink()
-                AddCard("+ " + spouseLabel(p.gender), { onAdd(RelationKind.SPOUSE) })
+                AddCard(spouseLabel(p.gender).replaceFirstChar { it.uppercase() }, { onAdd(RelationKind.SPOUSE) })
             }
         }
         // Children
@@ -329,7 +335,7 @@ private fun CenteredRow(content: @Composable RowScope.() -> Unit) {
         val width = maxWidth
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             Row(
-                Modifier.widthIn(min = width).padding(horizontal = 12.dp),
+                Modifier.widthIn(min = width).padding(horizontal = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
                 content = content,

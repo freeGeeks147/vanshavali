@@ -306,10 +306,10 @@
     <string name="born_in">जन्म %1$d</string>
     <string name="rel_husband">पति</string>
     <string name="rel_wife">पत्नी</string>
-    <string name="add_father">+ पिता</string>
-    <string name="add_mother">+ माता</string>
-    <string name="add_child">+ बेटा / बेटी</string>
-    <string name="add_sibling">+ भाई / बहन</string>
+    <string name="add_father">पिता</string>
+    <string name="add_mother">माता</string>
+    <string name="add_child">बेटा / बेटी</string>
+    <string name="add_sibling">भाई / बहन</string>
     <string name="add_child_of">%1$s के बेटा या बेटी जोड़ें</string>
     <string name="add_sibling_of">%1$s के भाई या बहन जोड़ें</string>
     <string name="parents_of">%1$s के माता-पिता</string>

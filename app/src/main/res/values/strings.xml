@@ -30,7 +30,7 @@
     <string name="children">Children</string>
     <string name="siblings">Brothers &amp; sisters</string>
     <string name="add_relation">Add %1$s</string>
-    <string name="add_relation_of">Add %1$s of %2$s</string>
+    <string name="add_relation_of">Add %2$s\'s %1$s</string>
     <string name="link_existing">Link existing…</string>
     <string name="link_existing_as">Link existing: %1$s</string>
     <string name="remove_link">Remove this link</string>
@@ -306,10 +306,10 @@
     <string name="born_in">Born %1$d</string>
     <string name="rel_husband">husband</string>
     <string name="rel_wife">wife</string>
-    <string name="add_father">+ Father</string>
-    <string name="add_mother">+ Mother</string>
-    <string name="add_child">+ Son / Daughter</string>
-    <string name="add_sibling">+ Brother / Sister</string>
+    <string name="add_father">Father</string>
+    <string name="add_mother">Mother</string>
+    <string name="add_child">Son / Daughter</string>
+    <string name="add_sibling">Brother / Sister</string>
     <string name="add_child_of">Add a son or daughter of %1$s</string>
     <string name="add_sibling_of">Add a brother or sister of %1$s</string>
     <string name="parents_of">Parents of %1$s</string>

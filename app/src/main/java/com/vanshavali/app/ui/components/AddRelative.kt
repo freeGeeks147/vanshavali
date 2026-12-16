@@ -160,11 +160,11 @@ fun AddRelativeForm(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = genderPicked && chosen == male, onClick = { chosen = male; genderPicked = true },
-                    label = { Text(relationLabel(male)) }, modifier = Modifier.weight(1f),
+                    label = { Text(relationLabel(male).replaceFirstChar { it.uppercase() }) }, modifier = Modifier.weight(1f),
                 )
                 FilterChip(
                     selected = genderPicked && chosen == female, onClick = { chosen = female; genderPicked = true },
-                    label = { Text(relationLabel(female)) }, modifier = Modifier.weight(1f),
+                    label = { Text(relationLabel(female).replaceFirstChar { it.uppercase() }) }, modifier = Modifier.weight(1f),
                 )
             }
         }

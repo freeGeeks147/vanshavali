@@ -71,7 +71,7 @@ fun PersonCard(
     val late = !person.isLiving
     Surface(
         onClick = onClick,
-        modifier = modifier.width(if (big) 150.dp else 104.dp).semantics { contentDescription = person.displayName },
+        modifier = modifier.width(if (big) BIG_CARD else CARD).semantics { contentDescription = person.displayName },
         shape = RoundedCornerShape(18.dp),
         color = if (big) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
         border = if (big) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
@@ -103,10 +103,10 @@ fun PersonCard(
             if (relation != null) {
                 Text(
                     relation,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = if (relation.length > 14) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -114,12 +114,16 @@ fun PersonCard(
     }
 }
 
+val CARD = 100.dp
+val BIG_CARD = 132.dp
+val LINK = 12.dp
+
 /** An empty place in the family with a plus: "+ Father". */
 @Composable
 fun AddCard(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
-        modifier = modifier.width(104.dp),
+        modifier = modifier.width(CARD),
         shape = RoundedCornerShape(18.dp),
         color = Color.Transparent,
         border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
@@ -156,5 +160,5 @@ fun Connector(height: Dp = 22.dp) {
 /** The short line between husband and wife. */
 @Composable
 fun CoupleLink() {
-    Box(Modifier.width(14.dp).height(2.dp).background(MaterialTheme.colorScheme.outline))
+    Box(Modifier.width(LINK).height(2.dp).background(MaterialTheme.colorScheme.outline))
 }
