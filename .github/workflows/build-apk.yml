@@ -1,10 +1,14 @@
-# Builds an installable APK on every push to main and attaches it to a GitHub Release,
+# Builds an installable APK on every push. Pushes to main also publish it as a GitHub Release,
 # so it can be downloaded straight onto a phone from the repository's Releases page.
+#
+# Set the repository secret VANSHAVALI_KEYSTORE_PASSWORD (Settings → Secrets and variables →
+# Actions) so every build is signed with the same key (app/signing/). Without it, builds still
+# work but each one is signed differently and must be uninstalled before installing the next.
 name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   workflow_dispatch:
 
 permissions:
@@ -27,6 +31,8 @@ jobs:
         run: ./gradlew :core:test --stacktrace
 
       - name: Build debug APK
+        env:
+          VANSHAVALI_KEYSTORE_PASSWORD: ${{ secrets.VANSHAVALI_KEYSTORE_PASSWORD }}
         run: ./gradlew :app:assembleDebug --stacktrace
 
       - name: Rename APK
@@ -38,6 +44,7 @@ jobs:
           path: vanshavali-${{ github.run_number }}.apk
 
       - name: Publish release with the APK
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}

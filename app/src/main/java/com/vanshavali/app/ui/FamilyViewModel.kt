@@ -6,12 +6,20 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vanshavali.app.R
 import com.vanshavali.app.VanshavaliApp
+import com.vanshavali.app.data.FamilyRepository
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.vanshavali.core.graph.FamilyGraph
 import com.vanshavali.core.graph.LinkProblem
 import com.vanshavali.core.graph.RelationKind
 import com.vanshavali.core.io.BackupCodec
 import com.vanshavali.core.io.BackupFormatException
 import com.vanshavali.core.io.GedcomExporter
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import com.vanshavali.core.model.Person
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,15 +32,42 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** One ViewModel shared by every screen: the whole family is small enough to hold in memory. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class FamilyViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val repository = (app as VanshavaliApp).repository
+    private val vanshavali = app as VanshavaliApp
+    private val cloud = vanshavali.cloud
 
-    /** null until the database has been read for the first time. */
-    val graph: StateFlow<FamilyGraph?> = repository.graph.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    /** Actions go to whichever family is showing: this phone's, or a shared cloud family. */
+    private val repository: FamilyRepository get() = FamilyRepository(vanshavali.activeStore.value)
+
+    /** null while the family is being read (at start-up and after switching family). */
+    val graph: StateFlow<FamilyGraph?> = vanshavali.activeStore
+        .flatMapLatest { store -> flow { emit(null); emitAll(store.graph) } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** False for viewers of a shared family: they can look but not change. */
+    val canEdit: StateFlow<Boolean> = combine(cloud.activeFamilyId, cloud.activeRole) { familyId, role ->
+        familyId == null || role?.canEdit == true
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    /** Name of the shared family being shown, or null for this phone's own tree. */
+    val familyName: StateFlow<String?> = cloud.activeFamilyName
+
+    val isShared: StateFlow<Boolean> = cloud.activeFamilyId.map { it != null }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, cloud.activeFamilyId.value != null)
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    init {
+        viewModelScope.launch {
+            vanshavali.cloudErrors.collect { e ->
+                val denied = e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                if (denied) say(R.string.err_permission) else say(R.string.err_cloud, e.message ?: "")
+            }
+        }
+    }
 
     private fun text(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
     private fun say(id: Int, vararg args: Any) { _messages.tryEmit(text(id, *args)) }
@@ -86,7 +121,7 @@ class FamilyViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun writeGedcom(uri: Uri, hideLiving: Boolean) = io(R.string.msg_gedcom_saved) {
-        write(uri, GedcomExporter.export(repository.currentGraph(), privatizeLiving = hideLiving))
+        write(uri, GedcomExporter.export(vanshavali.activeStore.value.snapshot(), privatizeLiving = hideLiving))
     }
 
     fun importBackup(uri: Uri, replaceExisting: Boolean) {
@@ -96,7 +131,7 @@ class FamilyViewModel(app: Application) : AndroidViewModel(app) {
                     getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
                 } ?: error("empty")
                 val backup = BackupCodec.decode(text)
-                if (replaceExisting) repository.replaceAll(backup) else repository.addFromBackup(backup)
+                repository.importBackup(backup, replaceExisting)
                 say(R.string.msg_imported, backup.persons.size)
             } catch (e: BackupFormatException) {
                 say(R.string.err_bad_backup)

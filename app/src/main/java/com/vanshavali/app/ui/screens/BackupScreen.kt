@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -45,6 +46,8 @@ import java.time.LocalDate
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackupScreen(vm: FamilyViewModel, snackbar: SnackbarHostState, onBack: () -> Unit) {
+    val canEdit by vm.canEdit.collectAsStateWithLifecycle()
+    val isShared by vm.isShared.collectAsStateWithLifecycle()
     var hideLiving by rememberSaveable { mutableStateOf(true) }
     var confirmReplace by remember { mutableStateOf(false) }
     var replaceOnImport by rememberSaveable { mutableStateOf(false) }
@@ -75,7 +78,10 @@ fun BackupScreen(vm: FamilyViewModel, snackbar: SnackbarHostState, onBack: () ->
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Card(Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.privacy_note), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(if (isShared) R.string.privacy_note_shared else R.string.privacy_note),
+                    Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
+                )
             }
 
             SectionTitle(stringResource(R.string.backup), Modifier.padding(0.dp))
@@ -83,11 +89,13 @@ fun BackupScreen(vm: FamilyViewModel, snackbar: SnackbarHostState, onBack: () ->
             Button(onClick = { saveBackup.launch("vanshavali-backup-$today.json") }, Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.save_backup))
             }
-            OutlinedButton(onClick = { confirmReplace = true }, Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.restore_backup))
-            }
-            OutlinedButton(onClick = { replaceOnImport = false; openBackup.launch(backupTypes) }, Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.add_from_backup))
+            if (canEdit) {
+                OutlinedButton(onClick = { confirmReplace = true }, Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.restore_backup))
+                }
+                OutlinedButton(onClick = { replaceOnImport = false; openBackup.launch(backupTypes) }, Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.add_from_backup))
+                }
             }
 
             SectionTitle(stringResource(R.string.gedcom), Modifier.padding(0.dp))

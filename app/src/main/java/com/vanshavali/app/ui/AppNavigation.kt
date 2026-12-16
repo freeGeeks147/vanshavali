@@ -16,6 +16,7 @@ import com.vanshavali.app.ui.screens.GotraScreen
 import com.vanshavali.app.ui.screens.HomeScreen
 import com.vanshavali.app.ui.screens.PersonDetailScreen
 import com.vanshavali.app.ui.screens.RelationshipScreen
+import com.vanshavali.app.ui.screens.SharingScreen
 import com.vanshavali.app.ui.screens.TreeMode
 import com.vanshavali.app.ui.screens.TreeScreen
 import com.vanshavali.core.graph.RelationKind
@@ -28,6 +29,7 @@ object Routes {
     const val RELATION = "relation?a={a}&b={b}"
     const val GOTRA = "gotra?a={a}"
     const val BACKUP = "backup"
+    const val SHARING = "sharing"
 
     fun person(id: Long) = "person/$id"
     fun edit(id: Long? = null, of: Long? = null, rel: RelationKind? = null) =
@@ -62,6 +64,7 @@ fun AppNavigation() {
                 onRelationship = { nav.navigate(Routes.relation()) },
                 onGotra = { nav.navigate(Routes.gotra()) },
                 onBackup = { nav.navigate(Routes.BACKUP) },
+                onSharing = { nav.navigate(Routes.SHARING) },
             )
         }
         composable(Routes.PERSON, arguments = listOf(longArg("id"))) { entry ->
@@ -120,6 +123,9 @@ fun AppNavigation() {
         }
         composable(Routes.BACKUP) {
             BackupScreen(vm = vm, snackbar = snackbar, onBack = { nav.popBackStack() })
+        }
+        composable(Routes.SHARING) {
+            SharingScreen(snackbar = snackbar, onBack = { nav.popBackStack() })
         }
     }
 }
