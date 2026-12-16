@@ -42,9 +42,9 @@ Next small steps:
 - Regional relationship terms (Marathi *Kaka/Atya*, Bengali *Jethu/Pishi*, Tamil *Periyappa/Chithappa*…)
 
 ### Phase 2: accounts and family collaboration
-- Login with mobile number OTP
-- Cloud sync; invite relatives with a WhatsApp link
-- Roles per family space: owner, editor, viewer. Each branch of the family can be looked after by someone from that branch
+- Done: login with mobile number OTP; cloud sync with offline support; invite codes shared on WhatsApp;
+  roles per family space (owner, editor, viewer)
+- Next: let each branch of the family be looked after by someone from that branch
 - "Suggest an edit" with approval, plus full change history: lineage disputes are common, so every change must be traceable and reversible
 - Per-person privacy: living people visible to family members only
 
