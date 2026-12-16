@@ -2,7 +2,6 @@ package com.vanshavali.app
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -13,7 +12,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.lifecycle.ViewModelProvider
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,6 +39,18 @@ class AppFlowTest {
 
     @get:Rule
     val compose = createAndroidComposeRule<MainActivity>()
+
+    /**
+     * Android keeps one view-model factory, holding the first test's app, in a static field.
+     * Clear it so each test's screens talk to that test's own app.
+     */
+    @Before
+    fun forgetOldApp() {
+        val factory = ViewModelProvider.AndroidViewModelFactory::class.java
+        (factory.declaredFields.asSequence() + factory.declaredClasses.flatMap { it.declaredFields.asList() })
+            .filter { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == factory }
+            .forEach { it.isAccessible = true; it.set(null, null) }
+    }
 
     private fun snap(name: String) {
         compose.waitForIdle()
@@ -117,8 +130,11 @@ class AppFlowTest {
         waitFor("This is only an example QR code; it joins nothing.")
         snap("26-app-example-qr")
         compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Children of Kamla")
+        compose.waitForIdle()
 
         compose.onNodeWithText("Close example").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Start my family tree")).fetchSemanticsNodes().isNotEmpty() }
+        waitFor("Start my family tree")
+        snap("27-app-example-closed")
     }
 }
