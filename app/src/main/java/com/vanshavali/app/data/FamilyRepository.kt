@@ -1,5 +1,6 @@
 package com.vanshavali.app.data
 
+import com.vanshavali.core.edit.Duplicates
 import com.vanshavali.core.edit.EditResult
 import com.vanshavali.core.edit.FamilyEditor
 import com.vanshavali.core.graph.LinkProblem
@@ -40,6 +41,12 @@ class FamilyRepository(private val store: FamilyStore) {
 
     suspend fun setWeddingDate(marriageId: Long, year: Int?, month: Int?, day: Int?) =
         store.apply(editor().setWeddingDate(marriageId, year, month, day))
+
+    /** [dropId] was entered twice: it becomes [keepId] (and so do their parents, spouse, ...). */
+    suspend fun merge(keepId: Long, dropId: Long) {
+        val graph = store.snapshot()
+        store.apply(FamilyEditor(graph).merge(Duplicates.plan(graph, keepId, dropId)))
+    }
 
     suspend fun exportBackup(): FamilyBackup {
         val graph = store.snapshot()

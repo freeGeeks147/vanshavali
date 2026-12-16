@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vanshavali.app.R
 import com.vanshavali.app.ui.Share
-import com.vanshavali.app.ui.screens.relationText
+
 import com.vanshavali.core.calendar.EventKind
 import com.vanshavali.core.calendar.FamilyEvent
 import com.vanshavali.core.calendar.QuestionKind

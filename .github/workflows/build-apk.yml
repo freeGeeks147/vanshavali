@@ -64,6 +64,22 @@ jobs:
           name: vanshavali-apk
           path: vanshavali-${{ github.run_number }}.apk
 
+      # Robolectric tests that open the screens with the example of 10 families, tap through them
+      # and save a picture of each step (build/screenshots).
+      - name: Screen tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Publish screenshots
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -n "$(ls build/screenshots/*.png 2>/dev/null)" ] || exit 0
+          tag="screens-${GITHUB_REF_NAME//\//-}"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
+            --title "Screenshots: $GITHUB_REF_NAME" --notes "Pictures of the app's screens, made by the screen tests of the latest build of $GITHUB_REF_NAME."
+          gh release upload "$tag" build/screenshots/*.png --clobber
+
       - name: Publish release with the APK
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2

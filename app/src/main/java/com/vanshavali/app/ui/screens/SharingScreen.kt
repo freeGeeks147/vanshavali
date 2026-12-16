@@ -113,10 +113,12 @@ fun SharingScreen(snackbar: SnackbarHostState, onBack: () -> Unit, vm: SharingVi
                 val p = profile
                 when {
                     !vm.cloud.isAvailable -> InfoCard(stringResource(R.string.sharing_not_set_up))
-                    user == null -> SignIn(vm)
+                    user == null -> {
+                        InfoCard(stringResource(R.string.sign_in_needed_explain))
+                        SignIn(vm)
+                    }
                     p == null -> Box(Modifier.fillMaxWidth(), Alignment.Center) { CircularProgressIndicator() }
-                    p.name.isNullOrBlank() -> AskName(vm)
-                    else -> SignedIn(vm, p.name)
+                    else -> SignedIn(vm, p.name.orEmpty())
                 }
             }
         }
@@ -197,15 +199,13 @@ private fun SignedIn(vm: SharingViewModel, myName: String) {
     var confirmCopy by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
 
-    SectionTitle(stringResource(R.string.which_tree), Modifier.padding(0.dp))
-    SpaceRow(stringResource(R.string.this_phone_only), stringResource(R.string.this_phone_only_explain), activeId == null) { vm.select(null) }
-    families.forEach { f ->
-        SpaceRow(f.name, roleLabel(f.role), activeId == f.id) { vm.select(f.id) }
+    if (families.size > 1) {
+        SectionTitle(stringResource(R.string.which_tree), Modifier.padding(0.dp))
+        families.forEach { f ->
+            SpaceRow(f.name, roleLabel(f.role), activeId == f.id) { vm.select(f.id) }
+        }
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { creating = true }) { Text(stringResource(R.string.create_family)) }
-        OutlinedButton(onClick = { joining = true }) { Text(stringResource(R.string.join_with_code)) }
-    }
+    OutlinedButton(onClick = { joining = true }) { Text(stringResource(R.string.join_with_code)) }
 
     val active = families.firstOrNull { it.id == activeId }
     if (active != null) {
@@ -214,20 +214,19 @@ private fun SignedIn(vm: SharingViewModel, myName: String) {
         members.forEach { m ->
             MemberRow(m, isMe = m.uid == user?.uid, iAmOwner = role == Role.OWNER, vm = vm)
         }
-        if (role == Role.OWNER) InviteSection(vm, active.name)
-        if (role?.canEdit == true) {
-            OutlinedButton(onClick = { confirmCopy = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.copy_phone_tree))
-            }
-        }
         if (role != null && role != Role.OWNER) {
             TextButton(onClick = { confirmLeave = true }) { Text(stringResource(R.string.leave_family)) }
         }
     }
 
     SectionTitle(stringResource(R.string.account), Modifier.padding(0.dp))
-    Text(stringResource(R.string.signed_in_as, myName, user?.phoneNumber ?: ""), style = MaterialTheme.typography.bodyMedium)
-    OutlinedButton(onClick = { vm.signOut() }) { Text(stringResource(R.string.sign_out)) }
+    if (user?.isAnonymous == true) {
+        Text(stringResource(R.string.add_mobile_explain), style = MaterialTheme.typography.bodyMedium)
+        SignIn(vm)
+    } else {
+        Text(stringResource(R.string.signed_in_as, myName, user?.phoneNumber ?: ""), style = MaterialTheme.typography.bodyMedium)
+        OutlinedButton(onClick = { vm.signOut() }) { Text(stringResource(R.string.sign_out)) }
+    }
 
     if (creating) CreateFamilyDialog(vm) { creating = false }
     if (joining) JoinDialog(vm) { joining = false }

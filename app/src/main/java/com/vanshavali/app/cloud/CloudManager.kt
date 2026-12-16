@@ -15,6 +15,12 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
+import android.content.SharedPreferences
+import com.vanshavali.app.data.RoomFamilyStore
+import com.vanshavali.core.edit.FamilyEditor
+import com.vanshavali.core.graph.FamilyGraph
+import com.vanshavali.core.io.FamilyBackup
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
@@ -170,6 +176,95 @@ class CloudManager(context: Context, scope: CoroutineScope) {
         awaitClose { registration.remove() }
     }
 
+    // ---- Quiet sign-in and automatic family ----
+
+    /** False once the project has refused sign-in without a mobile number. */
+    val quickSignInWorks = MutableStateFlow(true)
+
+    /**
+     * Makes sure someone is signed in: without a mobile number (no SMS needed) when nobody is.
+     * Returns false when that isn't possible (no internet, or switched off in the project).
+     */
+    suspend fun ensureSignedIn(): Boolean {
+        if (!isAvailable) return false
+        if (auth.currentUser != null) return true
+        return try {
+            auth.signInAnonymously().await()
+            quickSignInWorks.value = true
+            true
+        } catch (e: Exception) {
+            if (e.message?.contains("ADMIN_ONLY", ignoreCase = true) == true ||
+                e.message?.contains("OPERATION_NOT_ALLOWED", ignoreCase = true) == true ||
+                e.message?.contains("restricted to administrators", ignoreCase = true) == true
+            ) quickSignInWorks.value = false
+            false
+        }
+    }
+
+    /**
+     * Runs for as long as the app does. Once signed in and the phone's tree has someone in it,
+     * that tree becomes a family in the cloud (or the user's existing family is opened), so it
+     * can be shared by QR code. The user never has to think about "phone" and "cloud".
+     */
+    suspend fun keepFamilyInCloud(phoneStore: RoomFamilyStore, settings: SharedPreferences) {
+        if (!isAvailable) return
+        ensureSignedIn()
+        combine(user, activeFamilyId, phoneStore.graph.map { it.size }) { u, f, n -> Triple(u?.uid, f, n) }
+            .distinctUntilChanged()
+            .collect { (uid, familyId, size) ->
+                when {
+                    uid == null -> ensureSignedIn()
+                    familyId != null -> runCatching { joinCode(familyId) }
+                    else -> runCatching { openOrCreateFamily(uid, phoneStore, settings, size) }
+                }
+            }
+    }
+
+    private suspend fun openOrCreateFamily(uid: String, phoneStore: RoomFamilyStore, settings: SharedPreferences, phoneTreeSize: Int) {
+        val ids = (db.collection("users").document(uid).get().await().get("familyIds") as? List<*>)
+            ?.filterIsInstance<String>().orEmpty()
+        for (id in ids) {
+            val member = runCatching { db.collection("families").document(id).collection("members").document(uid).get().await() }.getOrNull()
+            if (member?.exists() == true) { selectFamily(id); return }
+        }
+        if (phoneTreeSize == 0) return
+        val phone = phoneStore.snapshot()
+        val meOld = settings.getLong(com.vanshavali.app.VanshavaliApp.KEY_ME, -1L).takeIf { it >= 0 && it in phone }
+        val me = phone[meOld] ?: phone.people.first()
+        saveName(me.displayName)
+        val familyId = createFamily(if (me.surname.isNotBlank()) "${me.surname} Parivar" else "${me.givenName} Parivar")
+        val (changes, newIds) = FamilyEditor(FamilyGraph.EMPTY).importWithIds(FamilyBackup(persons = phone.people, marriages = phone.marriages))
+        FirestoreFamilyStore(familyId, uid, kotlinx.coroutines.MainScope(), onError = {}, myPhone = myPhone).apply(changes)
+        newIds[me.id]?.let { setMyPersonId(familyId, it) }
+        runCatching { joinCode(familyId) }
+        selectFamily(familyId)
+    }
+
+    /**
+     * The family's permanent join code, shown in everyone's QR code. Made by the owner the
+     * first time it is needed; null if it doesn't exist yet and this user isn't the owner.
+     */
+    suspend fun joinCode(familyId: String): String? {
+        val family = db.collection("families").document(familyId).get().await()
+        family.getString("joinCode")?.let { return it }
+        if (family.getString("ownerUid") != auth.currentUser?.uid) return null
+        val code = createInvite(familyId, Role.EDITOR, days = 365L * 100)
+        family.reference.update("joinCode", code).await()
+        return code
+    }
+
+    /** The whole tree of [familyId], read from the server (for a family just joined). */
+    suspend fun fetchFamily(familyId: String): FamilyGraph {
+        val family = db.collection("families").document(familyId)
+        val persons = family.collection("persons").get(Source.SERVER).await().documents.mapNotNull { it.toPerson() }
+        val marriages = family.collection("marriages").get(Source.SERVER).await().documents.mapNotNull { it.toMarriage() }
+        return FamilyGraph(persons, marriages)
+    }
+
+    /** Name of a family this user belongs to (read from the server). */
+    suspend fun familyName(familyId: String): String =
+        db.collection("families").document(familyId).get().await().getString("name").orEmpty()
+
     // ---- Sign-in with mobile number ----
 
     fun startPhoneVerification(activity: Activity, phoneNumber: String, callbacks: PhoneAuthProvider.OnVerificationStateChangedCallbacks) {
@@ -186,6 +281,18 @@ class CloudManager(context: Context, scope: CoroutineScope) {
         signIn(PhoneAuthProvider.getCredential(verificationId, code))
 
     suspend fun signIn(credential: PhoneAuthCredential) {
+        // Signed in without a number so far: add the number to the same account, keeping its families.
+        val current = auth.currentUser
+        if (current != null && current.isAnonymous) {
+            try {
+                current.linkWithCredential(credential).await()
+                return
+            } catch (e: com.google.firebase.auth.FirebaseAuthUserCollisionException) {
+                // The number already has its own account: switch to it.
+                auth.signInWithCredential(e.updatedCredential ?: credential).await()
+                return
+            }
+        }
         auth.signInWithCredential(credential).await()
     }
 
@@ -286,11 +393,11 @@ class CloudManager(context: Context, scope: CoroutineScope) {
         return JoinResult.Joined(familyId)
     }
 
-    /** Creates an invite code valid for [INVITE_DAYS] days. Only the family's owner can. */
-    suspend fun createInvite(familyId: String, role: Role): String {
+    /** Creates an invite code valid for [days] days. Only the family's owner can. */
+    suspend fun createInvite(familyId: String, role: Role, days: Long = INVITE_DAYS): String {
         require(role != Role.OWNER)
         val code = (1..CODE_LENGTH).map { CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)] }.joinToString("")
-        val expires = Timestamp(Date(System.currentTimeMillis() + TimeUnit.DAYS.toMillis(INVITE_DAYS)))
+        val expires = Timestamp(Date(System.currentTimeMillis() + TimeUnit.DAYS.toMillis(days)))
         db.collection("invites").document(code).set(
             mapOf(
                 "familyId" to familyId, "role" to role.key, "createdBy" to uid(),

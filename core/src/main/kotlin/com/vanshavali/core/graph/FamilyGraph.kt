@@ -142,3 +142,29 @@ fun Gender.opposite(): Gender = when (this) {
     Gender.FEMALE -> Gender.MALE
     Gender.UNKNOWN -> Gender.UNKNOWN
 }
+
+/** This family after [changes] are saved (deletions first, then additions and updates). */
+fun FamilyGraph.applying(changes: com.vanshavali.core.edit.ChangeSet): FamilyGraph {
+    val persons = people.associateBy { it.id }.toMutableMap()
+    val marriageMap = marriages.associateBy { it.id }.toMutableMap()
+    changes.deletePersonIds.forEach { persons.remove(it) }
+    changes.deleteMarriageIds.forEach { marriageMap.remove(it) }
+    changes.upsertPersons.forEach { persons[it.id] = it }
+    changes.upsertMarriages.forEach { marriageMap[it.id] = it }
+    return FamilyGraph(persons.values, marriageMap.values)
+}
+
+/** One person with their closest family, as the family screen shows them. */
+data class CloseFamily(
+    val person: Person,
+    val father: Person?,
+    val mother: Person?,
+    val spouses: List<Person>,
+    val siblings: List<Person>,
+    val children: List<Person>,
+)
+
+fun FamilyGraph.closeFamily(id: Long): CloseFamily? {
+    val p = this[id] ?: return null
+    return CloseFamily(p, father(id), mother(id), spouses(id), siblings(id), children(id))
+}

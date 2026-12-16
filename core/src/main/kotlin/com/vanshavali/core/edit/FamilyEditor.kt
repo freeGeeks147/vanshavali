@@ -33,6 +33,23 @@ data class ChangeSet(
         deleteMarriageIds = deleteMarriageIds + other.deleteMarriageIds,
     )
 
+    /**
+     * This change followed by [next]: what [next] deletes is no longer saved, and what it saves is
+     * no longer deleted. (Unlike [plus], which only unions.)
+     */
+    fun then(next: ChangeSet): ChangeSet {
+        val nextPersonIds = next.upsertPersons.map { it.id }.toSet()
+        val nextMarriageIds = next.upsertMarriages.map { it.id }.toSet()
+        return ChangeSet(
+            upsertPersons = (upsertPersons.filter { it.id !in next.deletePersonIds } + next.upsertPersons)
+                .associateBy { it.id }.values.toList(),
+            upsertMarriages = (upsertMarriages.filter { it.id !in next.deleteMarriageIds } + next.upsertMarriages)
+                .associateBy { it.id }.values.toList(),
+            deletePersonIds = (deletePersonIds - nextPersonIds) + next.deletePersonIds,
+            deleteMarriageIds = (deleteMarriageIds - nextMarriageIds) + next.deleteMarriageIds,
+        )
+    }
+
     /** Splits into pieces of at most [maxOps] operations (cloud batches are limited in size). */
     fun chunked(maxOps: Int): List<ChangeSet> {
         val ops = upsertPersons.map { ChangeSet(upsertPersons = listOf(it)) } +
@@ -173,7 +190,11 @@ class FamilyEditor(private val graph: FamilyGraph, private val newId: () -> Long
      * Brings in a backup. Every imported person gets a new id so nothing already here is
      * overwritten. With [replaceExisting], everyone currently in the family is removed first.
      */
-    fun importBackup(backup: FamilyBackup, replaceExisting: Boolean): ChangeSet {
+    fun importBackup(backup: FamilyBackup, replaceExisting: Boolean): ChangeSet =
+        importWithIds(backup, replaceExisting).first
+
+    /** Like [importBackup], also returning each imported person's new id by their old id. */
+    fun importWithIds(backup: FamilyBackup, replaceExisting: Boolean = false): Pair<ChangeSet, Map<Long, Long>> {
         if (replaceExisting) {
             usedPersonIds.clear()
             usedMarriageIds.clear()
@@ -192,7 +213,77 @@ class FamilyEditor(private val graph: FamilyGraph, private val newId: () -> Long
         } else ChangeSet.EMPTY
         // New ids never equal old ones (unless replacing, where old ids are deleted anyway and
         // the deletion is listed first, so an upsert of a reused id is still applied last).
-        return deletions + ChangeSet(upsertPersons = persons, upsertMarriages = marriages)
+        val changes = (deletions + ChangeSet(upsertPersons = persons, upsertMarriages = marriages))
             .let { cs -> cs.copy(deletePersonIds = cs.deletePersonIds - persons.map { it.id }.toSet(), deleteMarriageIds = cs.deleteMarriageIds - marriages.map { it.id }.toSet()) }
+        return changes to map
     }
+
+    /**
+     * Merges people who turned out to be the same person: every key of [plan] is removed and
+     * replaced by its value (see `Duplicates.plan`). Children, marriages and missing details of the
+     * removed person move to the one kept.
+     */
+    fun merge(plan: Map<Long, Long>): ChangeSet {
+        if (plan.isEmpty()) return ChangeSet.EMPTY
+        fun resolve(id: Long?): Long? {
+            var x = id ?: return null
+            val seen = HashSet<Long>()
+            while (x in plan && seen.add(x)) x = plan.getValue(x)
+            return x
+        }
+        val dropped = plan.keys
+        val kept = HashMap<Long, Person>()
+        for (d in dropped) {
+            val k = resolve(d) ?: continue
+            val base = kept[k] ?: graph[k] ?: continue
+            val other = graph[d] ?: continue
+            kept[k] = base.filledFrom(other)
+        }
+        val persons = graph.people.filter { it.id !in dropped }.mapNotNull { original ->
+            val p = kept[original.id] ?: original
+            val updated = p.copy(
+                fatherId = resolve(p.fatherId)?.takeIf { it != p.id },
+                motherId = resolve(p.motherId)?.takeIf { it != p.id },
+            )
+            updated.takeIf { it != original }
+        }
+        val seenPairs = HashSet<Pair<Long, Long>>()
+        val (untouched, touched) = graph.marriages.partition { it.partner1Id !in dropped && it.partner2Id !in dropped }
+        untouched.forEach { seenPairs += it.partner1Id to it.partner2Id }
+        val upsertMarriages = mutableListOf<Marriage>()
+        val deleteMarriages = mutableSetOf<Long>()
+        for (m in touched) {
+            val moved = m.copy(partner1Id = resolve(m.partner1Id)!!, partner2Id = resolve(m.partner2Id)!!).normalized()
+            if (moved.partner1Id == moved.partner2Id || !seenPairs.add(moved.partner1Id to moved.partner2Id)) {
+                deleteMarriages += m.id
+            } else upsertMarriages += moved
+        }
+        return ChangeSet(
+            upsertPersons = persons,
+            upsertMarriages = upsertMarriages,
+            deletePersonIds = dropped.toSet(),
+            deleteMarriageIds = deleteMarriages,
+        )
+    }
+
+    private fun Person.filledFrom(o: Person): Person = copy(
+        givenName = givenName.ifBlank { o.givenName },
+        surname = surname.ifBlank { o.surname },
+        gender = if (gender == Gender.UNKNOWN) o.gender else gender,
+        birthYear = birthYear ?: o.birthYear,
+        deathYear = deathYear ?: o.deathYear,
+        isLiving = isLiving && o.isLiving,
+        fatherId = fatherId ?: o.fatherId,
+        motherId = motherId ?: o.motherId,
+        gotra = gotra ?: o.gotra,
+        nativePlace = nativePlace ?: o.nativePlace,
+        kuldevta = kuldevta ?: o.kuldevta,
+        notes = notes ?: o.notes,
+        phone = phone ?: o.phone,
+        birthMonth = birthMonth ?: o.birthMonth,
+        birthDay = birthDay ?: o.birthDay,
+        deathMonth = deathMonth ?: o.deathMonth,
+        deathDay = deathDay ?: o.deathDay,
+        deathTithi = deathTithi ?: o.deathTithi,
+    )
 }

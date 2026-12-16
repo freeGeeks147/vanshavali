@@ -90,9 +90,8 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val today = LocalDate.now()
         val events = FamilyCalendar.upcoming(graph, today, days = 3)
         val res = applicationContext.resources
-        val lines = events.filter { it.date == today }.map { "${eventEmoji(it.kind)} ${eventTitle(res, it, graph)}" } +
-            events.filter { it.date == today.plusDays(2) && (it.kind == EventKind.PUNYATITHI || it.kind == EventKind.PITRU_PAKSHA_SHRADDH) }
-                .map { res.getString(R.string.in_two_days, "${eventEmoji(it.kind)} ${eventTitle(res, it, graph)}") }
+        val simple = events.filter { it.kind in com.vanshavali.app.ui.FamilyViewModel.SIMPLE_EVENTS }
+        val lines = simple.filter { it.date == today }.map { "${eventEmoji(it.kind)} ${eventTitle(res, it, graph)}" }
         if (lines.isNotEmpty()) Reminders.show(applicationContext, res.getString(R.string.notification_title), lines)
         return Result.success()
     }

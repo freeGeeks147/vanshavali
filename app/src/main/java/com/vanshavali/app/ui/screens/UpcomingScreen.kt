@@ -34,7 +34,7 @@ import com.vanshavali.app.ui.components.relativeDay
 fun UpcomingScreen(vm: FamilyViewModel, onBack: () -> Unit, onOpenPerson: (Long) -> Unit) {
     val graph by vm.graph.collectAsStateWithLifecycle()
     val today by vm.today.collectAsStateWithLifecycle()
-    val purnimanta by vm.purnimanta.collectAsStateWithLifecycle()
+    val events by vm.upcoming.collectAsStateWithLifecycle()
     val relations by vm.relationsToMe.collectAsStateWithLifecycle()
 
     Scaffold(
@@ -46,29 +46,19 @@ fun UpcomingScreen(vm: FamilyViewModel, onBack: () -> Unit, onOpenPerson: (Long)
         },
     ) { padding ->
         val g = graph
-        val t = today
-        if (g == null || t == null) {
+        if (g == null) {
             Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
             return@Scaffold
         }
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            t.pitruPaksha?.let { range -> item { PitruPakshaBanner(range, t.date) } }
-            if (t.events.isEmpty()) {
+            if (events.isEmpty()) {
                 item { Text(stringResource(R.string.no_upcoming), Modifier.padding(24.dp)) }
             }
-            t.events.groupBy { it.date }.forEach { (date, events) ->
-                item(key = "h$date") { SectionTitle(relativeDay(date, t.date)) }
-                items(events, key = { "${it.date}-${it.kind}-${it.personIds}" }) { e ->
-                    EventRow(e, g, t.date, purnimanta, relations, onOpenPerson)
+            events.groupBy { it.date }.forEach { (date, list) ->
+                item(key = "h$date") { SectionTitle(relativeDay(date, today)) }
+                items(list, key = { "${it.date}-${it.kind}-${it.personIds}" }) { e ->
+                    EventRow(e, g, today, false, relations, onOpenPerson)
                 }
-            }
-            item {
-                Text(
-                    stringResource(R.string.tithi_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp),
-                )
             }
         }
     }

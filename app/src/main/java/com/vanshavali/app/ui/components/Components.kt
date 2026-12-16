@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.vanshavali.app.R
 import com.vanshavali.app.ui.theme.genderTint
-import com.vanshavali.core.gotra.GotraAdvisor
 import com.vanshavali.core.graph.FamilyGraph
 import com.vanshavali.core.model.Person
 
@@ -58,12 +57,9 @@ fun PersonAvatar(person: Person, size: Dp = 40.dp) {
     }
 }
 
-/** "1950 – 2010 · Kashyap · Sikar" */
-fun personSummary(graph: FamilyGraph, person: Person): String = listOfNotNull(
-    person.lifeSpan.ifEmpty { null },
-    GotraAdvisor.effectiveGotra(graph, person.id),
-    person.nativePlace?.ifBlank { null },
-).joinToString(" · ")
+/** "1950 – 2010" */
+@Suppress("UNUSED_PARAMETER")
+fun personSummary(graph: FamilyGraph, person: Person): String = person.lifeSpan
 
 @Composable
 fun PersonListItem(
