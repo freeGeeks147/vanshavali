@@ -1,0 +1,124 @@
+package com.vanshavali.app.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.vanshavali.app.R
+import com.vanshavali.app.VanshavaliApp
+import com.vanshavali.core.graph.FamilyGraph
+import com.vanshavali.core.graph.LinkProblem
+import com.vanshavali.core.graph.RelationKind
+import com.vanshavali.core.io.BackupCodec
+import com.vanshavali.core.io.BackupFormatException
+import com.vanshavali.core.io.GedcomExporter
+import com.vanshavali.core.model.Person
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** One ViewModel shared by every screen: the whole family is small enough to hold in memory. */
+class FamilyViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val repository = (app as VanshavaliApp).repository
+
+    /** null until the database has been read for the first time. */
+    val graph: StateFlow<FamilyGraph?> = repository.graph.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    private fun text(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
+    private fun say(id: Int, vararg args: Any) { _messages.tryEmit(text(id, *args)) }
+
+    /** Saves a new or edited person. For a new relative pass [ofId] and [kind]. */
+    fun save(person: Person, isNew: Boolean, ofId: Long?, kind: RelationKind?, onSaved: (Long) -> Unit) {
+        viewModelScope.launch {
+            val id = when {
+                !isNew -> { repository.updatePerson(person); person.id }
+                ofId != null && kind != null ->
+                    repository.addRelative(ofId, kind, person, text(R.string.placeholder_father, graph.value?.get(ofId)?.givenName ?: ""))
+                else -> repository.addPerson(person)
+            }
+            say(R.string.msg_saved, person.displayName)
+            onSaved(id)
+        }
+    }
+
+    fun delete(id: Long, onDeleted: () -> Unit) {
+        val name = graph.value?.get(id)?.displayName ?: ""
+        viewModelScope.launch {
+            repository.deletePerson(id)
+            say(R.string.msg_deleted, name)
+            onDeleted()
+        }
+    }
+
+    fun link(ofId: Long, kind: RelationKind, otherId: Long) {
+        viewModelScope.launch {
+            when (repository.link(ofId, kind, otherId)) {
+                null -> say(R.string.msg_linked)
+                LinkProblem.SAME_PERSON -> say(R.string.err_same_person)
+                LinkProblem.WOULD_CREATE_CYCLE -> say(R.string.err_cycle)
+                LinkProblem.ALREADY_MARRIED -> say(R.string.err_already_married)
+                LinkProblem.NEEDS_A_PARENT -> say(R.string.err_needs_parent)
+                LinkProblem.NOT_FOUND -> say(R.string.err_not_found)
+            }
+        }
+    }
+
+    fun unlink(a: Long, b: Long) {
+        viewModelScope.launch {
+            repository.unlink(a, b)
+            say(R.string.msg_unlinked)
+        }
+    }
+
+    fun writeBackup(uri: Uri) = io(R.string.msg_backup_saved) {
+        val json = BackupCodec.encode(repository.exportBackup())
+        write(uri, json)
+    }
+
+    fun writeGedcom(uri: Uri, hideLiving: Boolean) = io(R.string.msg_gedcom_saved) {
+        write(uri, GedcomExporter.export(repository.currentGraph(), privatizeLiving = hideLiving))
+    }
+
+    fun importBackup(uri: Uri, replaceExisting: Boolean) {
+        viewModelScope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+                } ?: error("empty")
+                val backup = BackupCodec.decode(text)
+                if (replaceExisting) repository.replaceAll(backup) else repository.addFromBackup(backup)
+                say(R.string.msg_imported, backup.persons.size)
+            } catch (e: BackupFormatException) {
+                say(R.string.err_bad_backup)
+            } catch (e: Exception) {
+                say(R.string.err_io, e.message ?: "")
+            }
+        }
+    }
+
+    private suspend fun write(uri: Uri, content: String) = withContext(Dispatchers.IO) {
+        getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.use { it.write(content.encodeToByteArray()) }
+            ?: error("cannot open file")
+    }
+
+    private fun io(successMessage: Int, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+                say(successMessage)
+            } catch (e: Exception) {
+                say(R.string.err_io, e.message ?: "")
+            }
+        }
+    }
+}
