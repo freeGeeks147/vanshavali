@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "257097162585",
+    "project_id": "vanshavali-3dc0a",
+    "storage_bucket": "vanshavali-3dc0a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:257097162585:android:be98448974660f2ad17648",
+        "android_client_info": {
+          "package_name": "com.vanshavali.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDEM9l4ePWsZsEizIgf8qNo7sipXi6cxLc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

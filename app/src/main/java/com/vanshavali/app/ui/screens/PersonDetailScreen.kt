@@ -73,6 +73,7 @@ fun PersonDetailScreen(
     onGotra: () -> Unit,
 ) {
     val graph by vm.graph.collectAsStateWithLifecycle()
+    val canEdit by vm.canEdit.collectAsStateWithLifecycle()
     val g = graph
     val person = g?.get(personId)
     var confirmDelete by remember { mutableStateOf(false) }
@@ -85,7 +86,7 @@ fun PersonDetailScreen(
     LaunchedEffect(g, person) {
         if (person != null) {
             seen = true
-        } else if (seen && !left) {
+        } else if (g != null && seen && !left) {
             left = true
             onBack()
         }
@@ -97,8 +98,10 @@ fun PersonDetailScreen(
                 title = { Text(person?.displayName ?: "") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
                 actions = {
-                    IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, stringResource(R.string.edit)) }
-                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, stringResource(R.string.delete)) }
+                    if (canEdit) {
+                        IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, stringResource(R.string.edit)) }
+                        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, stringResource(R.string.delete)) }
+                    }
                 },
             )
         },
@@ -121,7 +124,7 @@ fun PersonDetailScreen(
 
             RelativesSection(
                 title = stringResource(R.string.parents),
-                graph = g, people = g.parents(personId), selfId = personId,
+                canEdit = canEdit, graph = g, people = g.parents(personId), selfId = personId,
                 onOpen = onOpenPerson, onUnlink = { vm.unlink(personId, it) },
                 addActions = buildList {
                     if (g.father(personId) == null) add(RelationKind.FATHER)
@@ -131,21 +134,21 @@ fun PersonDetailScreen(
             )
             RelativesSection(
                 title = stringResource(R.string.spouses),
-                graph = g, people = g.spouses(personId), selfId = personId,
+                canEdit = canEdit, graph = g, people = g.spouses(personId), selfId = personId,
                 onOpen = onOpenPerson, onUnlink = { vm.unlink(personId, it) },
                 addActions = listOf(RelationKind.SPOUSE),
                 onAdd = onAddRelative, onLink = { title, kinds -> linking = title to kinds },
             )
             RelativesSection(
                 title = stringResource(R.string.children),
-                graph = g, people = g.children(personId), selfId = personId,
+                canEdit = canEdit, graph = g, people = g.children(personId), selfId = personId,
                 onOpen = onOpenPerson, onUnlink = { vm.unlink(personId, it) },
                 addActions = listOf(RelationKind.SON, RelationKind.DAUGHTER),
                 onAdd = onAddRelative, onLink = { title, kinds -> linking = title to kinds },
             )
             RelativesSection(
                 title = stringResource(R.string.siblings),
-                graph = g, people = g.siblings(personId), selfId = personId,
+                canEdit = canEdit, graph = g, people = g.siblings(personId), selfId = personId,
                 onOpen = onOpenPerson, onUnlink = null, // siblings are linked through parents
                 addActions = listOf(RelationKind.BROTHER, RelationKind.SISTER),
                 onAdd = onAddRelative, onLink = { title, kinds -> linking = title to kinds },
@@ -235,6 +238,7 @@ private fun InfoRow(label: String, value: String) {
 @Composable
 private fun RelativesSection(
     title: String,
+    canEdit: Boolean,
     graph: FamilyGraph,
     people: List<Person>,
     selfId: Long,
@@ -246,7 +250,7 @@ private fun RelativesSection(
 ) {
     SectionTitle(title)
     people.forEach { p ->
-        PersonListItem(graph, p, onClick = { onOpen(p.id) }, trailing = onUnlink?.let { unlink ->
+        PersonListItem(graph, p, onClick = { onOpen(p.id) }, trailing = onUnlink?.takeIf { canEdit }?.let { unlink ->
             {
                 var menu by remember { mutableStateOf(false) }
                 Box {
@@ -261,7 +265,7 @@ private fun RelativesSection(
             }
         })
     }
-    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (canEdit) FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         addActions.forEach { kind ->
             AssistChip(
                 onClick = { onAdd(kind) },

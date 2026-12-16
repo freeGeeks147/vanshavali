@@ -3,9 +3,11 @@
 An Android app for recording your family over generations: parents, grandparents, and further back,
 with the details Indian families care about: **gotra**, **mool gaon** (native place) and **kuldevta / kuldevi**.
 
-This is the first version (MVP). It works fully offline and keeps all data on the phone.
-[`docs/PRODUCT_PLAN.md`](docs/PRODUCT_PLAN.md) describes how it can grow into a shared platform
-where families connect their trees.
+Each phone has its own private tree that works offline. With **Family sharing**, relatives sign in
+with their mobile number and build one tree together: everyone sees the same tree, changes sync live,
+and it still works without internet. Switching sharing on needs a one-time Firebase setup:
+[`docs/FIREBASE_SETUP.md`](docs/FIREBASE_SETUP.md).
+[`docs/PRODUCT_PLAN.md`](docs/PRODUCT_PLAN.md) describes how it can grow into a wider platform.
 
 ## What it does
 
@@ -19,9 +21,15 @@ where families connect their trees.
 | Gotra check | For a proposed match: same gotra, the 3-gotra or 4-gotra custom (own, mother's, dadi's, nani's), and close blood relation (sapinda limits as in the Hindu Marriage Act, simplified). Works from the tree or with typed-in gotras for someone outside the family. Shown as information, not a ruling |
 | Backup | Save the whole family to a file; restore on a new phone, or add a relative's backup to your tree |
 | GEDCOM export | Standard genealogy format (FamilySearch, MyHeritage, Gramps…), optionally hiding living people |
+| Family sharing | Mobile-number OTP login; create a family space or join one with an invite code (share on WhatsApp); roles: owner, can edit, can only view; live sync with offline support |
 | Languages | English and Hindi (follows the phone's language) |
 
-## Run it on your phone
+## Install on a phone without a computer
+
+Every push to `main` is built by GitHub (`.github/workflows/build-apk.yml`) and published on the
+repository's **Releases** page. Open it on the phone, download the `.apk` and install it.
+
+## Run it from Android Studio
 
 You need [Android Studio](https://developer.android.com/studio) (Ladybug 2024.2 or newer). It is free, and it installs the Android SDK for you.
 
@@ -51,12 +59,16 @@ core/   Pure Kotlin: no Android code, fully unit-tested
   kinship/   RelationshipFinder + KinshipTerms (Hindi and English relationship names)
   gotra/     GotraNames (spelling-tolerant matching: Bharadwaj = Bhardwaj = भारद्वाज), GotraAdvisor
   layout/    TreeLayouter (positions boxes in the tree without overlaps)
+  edit/      FamilyEditor: every user action as a ChangeSet that either store applies atomically
   io/        Backup (JSON) and GedcomExporter
 app/    Android app (Kotlin, Jetpack Compose, Material 3, Room database)
-  data/      Room entities, DAO, repository
-  ui/        ViewModel, navigation, theme, screens
+  data/      FamilyStore (where a tree lives), Room database for the phone's own tree, repository
+  cloud/     Firebase: sign-in, families, invites, members, and the Firestore-backed shared tree
+  ui/        ViewModels, navigation, theme, screens
 tools/gen_strings.py   Generates the English + Hindi strings.xml from one table
-docs/PRODUCT_PLAN.md   Vision, roadmap, architecture for the online version, privacy and legal notes
+firestore.rules        Cloud security rules (paste into Firebase console)
+docs/FIREBASE_SETUP.md Switching on family sharing
+docs/PRODUCT_PLAN.md   Vision, roadmap, privacy and legal notes
 ```
 
 Keeping the logic in `core/` means it can later be reused by a server, or by an iOS app through Kotlin Multiplatform.
@@ -67,9 +79,9 @@ Keeping the logic in `core/` means it can later be reused by a server, or by an 
 ./gradlew :core:test
 ```
 
-There are 28 unit tests, built around a sample three-family tree. They cover relationship terms
+There are 36 unit tests, built around a sample three-family tree. They cover relationship terms
 (Chacha vs Tau, Jethani vs Devrani…), gotra inheritance and spelling variants, the 3- and 4-gotra
-customs, sapinda limits, tree layout (no overlapping boxes), backup round-trips and GEDCOM output.
+customs, sapinda limits, tree layout (no overlapping boxes), editing rules, backup round-trips and GEDCOM output.
 
 ## Editing text or adding a language
 
@@ -81,8 +93,10 @@ python3 tools/gen_strings.py
 
 To add a language (for example Marathi, `values-mr`), add a column to the table and a folder entry at the bottom of the script.
 
-## Before the cloud/sync version
+## Notes for developers
 
-- Switch person ids from local numbers to UUIDs, so records from different phones can be merged.
-- Add a Room migration for every schema change (the schema is exported to `app/schemas/`).
+- New people get random 53-bit ids, so several phones can add to one shared family without clashes.
+- Add a Room migration for every schema change of the phone database (the schema is exported to `app/schemas/`).
+- Builds are signed with `app/signing/vanshavali-release.p12`; its password comes from the
+  `VANSHAVALI_KEYSTORE_PASSWORD` environment variable (a GitHub secret in CI). Without it, the default debug key is used.
 - See *Privacy* in `docs/PRODUCT_PLAN.md`: data about living relatives needs careful handling under India's DPDP Act.

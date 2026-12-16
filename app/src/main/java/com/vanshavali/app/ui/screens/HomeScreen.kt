@@ -51,18 +51,31 @@ fun HomeScreen(
     onRelationship: () -> Unit,
     onGotra: () -> Unit,
     onBackup: () -> Unit,
+    onSharing: () -> Unit,
 ) {
     val graph by vm.graph.collectAsStateWithLifecycle()
+    val canEdit by vm.canEdit.collectAsStateWithLifecycle()
+    val familyName by vm.familyName.collectAsStateWithLifecycle()
+    val isShared by vm.isShared.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var menuOpen by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
+                title = {
+                    Column {
+                        Text(stringResource(R.string.app_name))
+                        Text(
+                            if (isShared) familyName ?: "…" else stringResource(R.string.this_phone_only),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                },
                 actions = {
                     IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more)) }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.family_sharing)) }, onClick = { menuOpen = false; onSharing() })
                         DropdownMenuItem(text = { Text(stringResource(R.string.relationship_finder)) }, onClick = { menuOpen = false; onRelationship() })
                         DropdownMenuItem(text = { Text(stringResource(R.string.gotra_check)) }, onClick = { menuOpen = false; onGotra() })
                         DropdownMenuItem(text = { Text(stringResource(R.string.backup_export)) }, onClick = { menuOpen = false; onBackup() })
@@ -71,7 +84,7 @@ fun HomeScreen(
             )
         },
         floatingActionButton = {
-            if (graph?.isEmpty() == false) {
+            if (graph?.isEmpty() == false && canEdit) {
                 ExtendedFloatingActionButton(
                     onClick = onAddPerson,
                     icon = { Icon(Icons.Filled.Add, null) },
@@ -84,7 +97,7 @@ fun HomeScreen(
         val g = graph
         when {
             g == null -> Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
-            g.isEmpty() -> EmptyFamily(Modifier.padding(padding), onAddPerson, onBackup)
+            g.isEmpty() -> EmptyFamily(Modifier.padding(padding), canEdit, onAddPerson, onBackup, onSharing)
             else -> {
                 val results = remember(g, query) { g.search(query) }
                 Column(Modifier.padding(padding)) {
@@ -108,7 +121,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun EmptyFamily(modifier: Modifier, onAddPerson: () -> Unit, onBackup: () -> Unit) {
+private fun EmptyFamily(modifier: Modifier, canEdit: Boolean, onAddPerson: () -> Unit, onBackup: () -> Unit, onSharing: () -> Unit) {
     Column(
         modifier = modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
@@ -116,7 +129,10 @@ private fun EmptyFamily(modifier: Modifier, onAddPerson: () -> Unit, onBackup: (
     ) {
         Text(stringResource(R.string.welcome_title), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Text(stringResource(R.string.welcome_body), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-        Button(onClick = onAddPerson) { Text(stringResource(R.string.start_with_yourself)) }
-        androidx.compose.material3.TextButton(onClick = onBackup) { Text(stringResource(R.string.restore_backup)) }
+        if (canEdit) {
+            Button(onClick = onAddPerson) { Text(stringResource(R.string.start_with_yourself)) }
+            androidx.compose.material3.TextButton(onClick = onBackup) { Text(stringResource(R.string.restore_backup)) }
+        }
+        androidx.compose.material3.TextButton(onClick = onSharing) { Text(stringResource(R.string.join_family_hint)) }
     }
 }

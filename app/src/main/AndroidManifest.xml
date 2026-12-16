@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- No internet permission: in this version all family data stays on the phone. -->
+    <!-- Internet is used only for shared (cloud) families; the phone's own tree works offline. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:name=".VanshavaliApp"
         android:allowBackup="true"

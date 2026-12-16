@@ -1,10 +1,14 @@
-# Builds an installable APK on every push to main and attaches it to a GitHub Release,
+# Builds an installable APK on every push. Pushes to main also publish it as a GitHub Release,
 # so it can be downloaded straight onto a phone from the repository's Releases page.
+#
+# Set the repository secret VANSHAVALI_KEYSTORE_PASSWORD (Settings → Secrets and variables →
+# Actions) so every build is signed with the same key (app/signing/). Without it, builds still
+# work but each one is signed differently and must be uninstalled before installing the next.
 name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   workflow_dispatch:
 
 permissions:
@@ -27,10 +31,24 @@ jobs:
         run: ./gradlew :core:test --stacktrace
 
       - name: Build debug APK
+        env:
+          VANSHAVALI_KEYSTORE_PASSWORD: ${{ secrets.VANSHAVALI_KEYSTORE_PASSWORD }}
         run: ./gradlew :app:assembleDebug --stacktrace
 
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk vanshavali-${{ github.run_number }}.apk
+
+      # Firebase phone login only accepts APKs signed with the shared key (its SHA fingerprints are
+      # registered in Firebase), so say clearly which key this build was signed with.
+      - name: Check signing key
+        run: |
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$apksigner" verify --print-certs vanshavali-${{ github.run_number }}.apk | tee certs.txt
+          if grep -qi 'SHA-256 digest: ddec4a09d28e7669b7e7d71f626a8545fec6079b2fbad5b05147bccadb52533a' certs.txt; then
+            echo "Signed with the shared Vanshavali key."
+          else
+            echo "::warning::APK is NOT signed with the shared Vanshavali key. Add the VANSHAVALI_KEYSTORE_PASSWORD secret, or phone login will fail."
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -38,6 +56,7 @@ jobs:
           path: vanshavali-${{ github.run_number }}.apk
 
       - name: Publish release with the APK
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
