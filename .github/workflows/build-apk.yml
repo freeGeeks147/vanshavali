@@ -1,6 +1,10 @@
 # Builds an installable APK on every push. Pushes to main also publish it as a GitHub Release,
 # so it can be downloaded straight onto a phone from the repository's Releases page.
 #
+# Pushes to main also publish the install page (web/, with the APK) and the Firestore security rules
+# to Firebase, signing in to Google without any stored key (workload identity federation, allowed
+# only for this repository's main branch).
+#
 # Set the repository secret VANSHAVALI_KEYSTORE_PASSWORD (Settings → Secrets and variables →
 # Actions) so every build is signed with the same key (app/signing/). Without it, builds still
 # work but each one is signed differently and must be uninstalled before installing the next.
@@ -13,6 +17,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write  # to sign in to Google for the Firebase deploy
 
 jobs:
   build:
@@ -65,3 +70,16 @@ jobs:
             Install on Android 8.0 or newer: open this page on your phone, tap the .apk file below,
             and allow your browser to "install unknown apps" when asked.
           files: vanshavali-${{ github.run_number }}.apk
+
+      - name: Sign in to Google
+        if: github.ref == 'refs/heads/main'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/257097162585/locations/global/workloadIdentityPools/github/providers/vanshavali
+          service_account: github-deploy@vanshavali-3dc0a.iam.gserviceaccount.com
+
+      - name: Publish install page and security rules
+        if: github.ref == 'refs/heads/main'
+        run: |
+          cp vanshavali-${{ github.run_number }}.apk web/vanshavali.apk
+          npx --yes firebase-tools@14 deploy --only hosting,firestore:rules --project vanshavali-3dc0a --non-interactive

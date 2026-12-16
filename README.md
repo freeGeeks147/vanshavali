@@ -13,7 +13,11 @@ and it still works without internet. Switching sharing on needs a one-time Fireb
 
 | Feature | Details |
 |---|---|
-| Family members | Name, surname, gender, birth/death year (approximate is fine), living or late, gotra, native place, kuldevta, notes |
+| Today in our family | Home screen shows the coming week: birthdays, wedding anniversaries, remembrance days, **punyatithi by tithi**, and each ancestor's **shraddh day in Pitru Paksha**; one tap sends wishes on WhatsApp. A morning notification on those days, and two days before a punyatithi or shraddh |
+| Hindu calendar | Tithi, paksha and lunar month (with adhik maas) worked out from the sun and moon (`core/calendar/Panchang.kt`); months named the North Indian (purnimanta) or South/West (amanta) way. A tithi of passing can be recorded, or is worked out from the date of passing |
+| Question of the day | One small question each day that grows the tree ("Do you know Nanaji's father's name?"), with a button to ask the family on WhatsApp |
+| You in the tree | Mark yourself once (or it is found by your mobile number), and every person shows how they are related to you: *Chacha, Bua, Mama…* |
+| Family members | Name, surname, gender, birth/death year (approximate is fine), birthday, date and tithi of passing, mobile number, living or late, gotra, native place, kuldevta, notes |
 | Easy entry | From anyone's page: *Add father / mother / spouse / son / daughter / brother / sister*, or link two people who are already in the app |
 | Gotra inheritance | Type the gotra once on the eldest male ancestor; everyone in that line inherits it. A married woman's page also shows her husband's gotra |
 | Family tree | Graphical tree of descendants (from the eldest forefather) or of ancestors, with zoom; tap a box to open that person |
@@ -21,13 +25,14 @@ and it still works without internet. Switching sharing on needs a one-time Fireb
 | Gotra check | For a proposed match: same gotra, the 3-gotra or 4-gotra custom (own, mother's, dadi's, nani's), and close blood relation (sapinda limits as in the Hindu Marriage Act, simplified). Works from the tree or with typed-in gotras for someone outside the family. Shown as information, not a ruling |
 | Backup | Save the whole family to a file; restore on a new phone, or add a relative's backup to your tree |
 | GEDCOM export | Standard genealogy format (FamilySearch, MyHeritage, Gramps…), optionally hiding living people |
-| Family sharing | Mobile-number OTP login; create a family space or join one with an invite code (share on WhatsApp); roles: owner, can edit, can only view; live sync with offline support |
+| Family sharing | Mobile-number OTP login. Add a relative's mobile number and tap *Invite on WhatsApp*: when they sign in with that number they join automatically, already linked to their place in the tree. Invite codes also work. Roles: owner, can edit, can only view; live sync with offline support |
 | Languages | English and Hindi (follows the phone's language) |
 
 ## Install on a phone without a computer
 
-Every push to `main` is built by GitHub (`.github/workflows/build-apk.yml`) and published on the
-repository's **Releases** page. Open it on the phone, download the `.apk` and install it.
+Every push to `main` is built by GitHub (`.github/workflows/build-apk.yml`), published on the
+repository's **Releases** page, and put on the public install page **https://vanshavali-3dc0a.web.app**
+(the link the app's WhatsApp invitations send). The same build also publishes `firestore.rules`.
 
 ## Run it from Android Studio
 
@@ -60,13 +65,15 @@ core/   Pure Kotlin: no Android code, fully unit-tested
   gotra/     GotraNames (spelling-tolerant matching: Bharadwaj = Bhardwaj = भारद्वाज), GotraAdvisor
   layout/    TreeLayouter (positions boxes in the tree without overlaps)
   edit/      FamilyEditor: every user action as a ChangeSet that either store applies atomically
+  calendar/  Panchang (tithi from sun and moon), FamilyCalendar (birthdays, punyatithi, Pitru Paksha), TreeQuestions
   io/        Backup (JSON) and GedcomExporter
 app/    Android app (Kotlin, Jetpack Compose, Material 3, Room database)
   data/      FamilyStore (where a tree lives), Room database for the phone's own tree, repository
   cloud/     Firebase: sign-in, families, invites, members, and the Firestore-backed shared tree
   ui/        ViewModels, navigation, theme, screens
 tools/gen_strings.py   Generates the English + Hindi strings.xml from one table
-firestore.rules        Cloud security rules (paste into Firebase console)
+firestore.rules        Cloud security rules (published by the main-branch build)
+web/                   Install page for relatives (published by the main-branch build, with the APK)
 docs/FIREBASE_SETUP.md Switching on family sharing
 docs/PRODUCT_PLAN.md   Vision, roadmap, privacy and legal notes
 ```

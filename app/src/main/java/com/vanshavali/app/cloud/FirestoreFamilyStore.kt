@@ -70,8 +70,9 @@ class FirestoreFamilyStore(
             chunk.upsertMarriages.forEach { batch.set(marriages.document(it.id.toString()), it.toFirestore(uid)) }
             // Whoever has a mobile number is invited: when they sign in with it, they join this
             // family automatically, already linked to their own place in the tree.
-            chunk.upsertPersons.filter { it.isLiving && it.phone != null && it.phone != myPhone }.forEach { p ->
-                batch.set(phoneInvite(p.phone!!), phoneInviteData(p.phone, p.id, p.displayName))
+            for (p in chunk.upsertPersons) {
+                val phone = p.phone ?: continue
+                if (p.isLiving && phone != myPhone) batch.set(phoneInvite(phone), phoneInviteData(phone, p.id, p.displayName))
             }
             // Not awaited: offline, the commit only completes once back online, but the phone's
             // copy (and so the screen) is updated straight away.
