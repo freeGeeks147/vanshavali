@@ -14,7 +14,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.lifecycle.ViewModelProvider
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,6 +25,16 @@ import java.io.File
 class OfflineTestApp : VanshavaliApp() {
     override val useCloud: Boolean = false
     override fun startBackgroundWork() {}
+
+    override fun onCreate() {
+        // Android keeps one view-model factory, holding the first test's app, in a static field.
+        // Clear it so each test's screens talk to that test's own app.
+        val factory = ViewModelProvider.AndroidViewModelFactory::class.java
+        (factory.declaredFields.asSequence() + factory.declaredClasses.flatMap { it.declaredFields.asList() })
+            .filter { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == factory }
+            .forEach { it.isAccessible = true; it.set(null, null) }
+        super.onCreate()
+    }
 }
 
 /**
@@ -39,18 +48,6 @@ class AppFlowTest {
 
     @get:Rule
     val compose = createAndroidComposeRule<MainActivity>()
-
-    /**
-     * Android keeps one view-model factory, holding the first test's app, in a static field.
-     * Clear it so each test's screens talk to that test's own app.
-     */
-    @Before
-    fun forgetOldApp() {
-        val factory = ViewModelProvider.AndroidViewModelFactory::class.java
-        (factory.declaredFields.asSequence() + factory.declaredClasses.flatMap { it.declaredFields.asList() })
-            .filter { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == factory }
-            .forEach { it.isAccessible = true; it.set(null, null) }
-    }
 
     private fun snap(name: String) {
         compose.waitForIdle()
@@ -133,7 +130,7 @@ class AppFlowTest {
         waitFor("Children of Kamla")
         compose.waitForIdle()
 
-        compose.onNodeWithText("Close example").performClick()
+        compose.onNodeWithText("Close example").performScrollTo().performClick()
         waitFor("Start my family tree")
         snap("27-app-example-closed")
     }

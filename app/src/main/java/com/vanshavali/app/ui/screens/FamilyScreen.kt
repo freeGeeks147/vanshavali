@@ -184,7 +184,16 @@ fun FamilyScreen(
             Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
             return@Scaffold
         }
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
+        // A newly tapped person is shown from the top; coming back from another screen keeps the place.
+        val scroll = rememberScrollState()
+        var shownCenter by rememberSaveable { mutableStateOf(centerId) }
+        LaunchedEffect(centerId) {
+            if (centerId != shownCenter) {
+                shownCenter = centerId
+                scroll.animateScrollTo(0)
+            }
+        }
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(scroll)) {
             if (example) ExampleBanner(onExit = vm::exitExample)
             val soon = upcoming.filter { ChronoUnit.DAYS.between(today, it.date) <= 7 }
             if (soon.isNotEmpty()) UpcomingBanner(soon.take(2), g, today, onClick = onUpcoming)
