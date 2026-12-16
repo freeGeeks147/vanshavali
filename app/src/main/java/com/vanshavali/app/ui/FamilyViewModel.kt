@@ -90,7 +90,7 @@ class FamilyViewModel(app: Application) : AndroidViewModel(app) {
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    fun setMe(personId: Long?) {
+    fun setMe(personId: Long?, announce: Boolean = true) {
         if (exampleMode.value) return
         val familyId = cloud.activeFamilyId.value
         // Kept for the phone's tree too, which becomes the cloud family.
@@ -99,7 +99,7 @@ class FamilyViewModel(app: Application) : AndroidViewModel(app) {
         if (familyId != null) viewModelScope.launch {
             try { cloud.setMyPersonId(familyId, personId) } catch (e: Exception) { say(R.string.err_cloud, e.message ?: "") }
         }
-        if (personId != null) say(R.string.msg_me_set, graph.value?.get(personId)?.displayName ?: "")
+        if (personId != null && announce) say(R.string.msg_me_set, graph.value?.get(personId)?.displayName ?: "")
     }
 
     /** How everyone is related to the user ("Chacha", "Bua", ...), when the user is known. */
@@ -205,7 +205,8 @@ class FamilyViewModel(app: Application) : AndroidViewModel(app) {
     fun startWithMe(givenName: String, surname: String, gender: Gender) {
         viewModelScope.launch {
             val id = repository.addPerson(Person(givenName = givenName.trim(), surname = surname.trim(), gender = gender))
-            setMe(id)
+            // They just typed their own name: no need to tell them it is them.
+            setMe(id, announce = false)
         }
     }
 

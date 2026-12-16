@@ -53,6 +53,7 @@ fun relationWord(relation: Relationship): String {
         hindi != null && inHindi() -> hindi.devanagari
         hindi != null -> hindi.roman.substringBefore(" (")
         // Short enough for a card: "great-grandfather" rather than "paternal great-grandfather".
-        else -> relation.english.removePrefix("paternal ").removePrefix("maternal ")
+        // A break is allowed after the hyphen, so "great-grandfather" never splits inside a word.
+        else -> relation.english.removePrefix("paternal ").removePrefix("maternal ").replace("-", "-\u200B")
     }
 }
