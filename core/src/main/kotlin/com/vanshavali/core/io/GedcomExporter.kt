@@ -25,14 +25,14 @@ object GedcomExporter {
         }
 
         // Families: one per marriage, plus one per parent pair that has children but no recorded marriage.
-        data class Fam(val id: Int, val husband: Long?, val wife: Long?, val year: Int?, val children: MutableList<Long> = mutableListOf())
+        data class Fam(val id: Int, val husband: Long?, val wife: Long?, val date: String?, val children: MutableList<Long> = mutableListOf())
         val families = mutableListOf<Fam>()
-        fun familyFor(a: Long?, b: Long?, year: Int? = null): Fam {
+        fun familyFor(a: Long?, b: Long?, date: String? = null): Fam {
             val (h, w) = orderCouple(graph[a], graph[b])
             families.firstOrNull { setOf(it.husband, it.wife) == setOf(h, w) }?.let { return it }
-            return Fam(families.size + 1, h, w, year).also { families += it }
+            return Fam(families.size + 1, h, w, date).also { families += it }
         }
-        graph.marriages.forEach { familyFor(it.partner1Id, it.partner2Id, it.marriageYear) }
+        graph.marriages.forEach { familyFor(it.partner1Id, it.partner2Id, date(it.marriageYear, it.marriageMonth, it.marriageDay)) }
         for (p in graph.people) {
             val f = graph.father(p.id)?.id
             val m = graph.mother(p.id)?.id
@@ -58,9 +58,11 @@ object GedcomExporter {
             }
             if (p.surname.isNotBlank()) line(2, "SURN", clean(p.surname))
             line(1, "SEX", when (p.gender) { Gender.MALE -> "M"; Gender.FEMALE -> "F"; Gender.UNKNOWN -> "U" })
-            if (!hidden && p.birthYear != null) { line(1, "BIRT"); line(2, "DATE", p.birthYear.toString()) }
+            if (!hidden) date(p.birthYear, p.birthMonth, p.birthDay)?.let { line(1, "BIRT"); line(2, "DATE", it) }
             if (!p.isLiving) {
-                if (p.deathYear != null) { line(1, "DEAT"); line(2, "DATE", p.deathYear.toString()) } else line(1, "DEAT", "Y")
+                val died = date(p.deathYear, p.deathMonth, p.deathDay)
+                if (died != null) { line(1, "DEAT"); line(2, "DATE", died) } else line(1, "DEAT", "Y")
+                p.deathTithi?.let { line(1, "_TITHI", it.encode()) }
             }
             p.gotra?.takeIf { it.isNotBlank() }?.let { line(1, "_GOTRA", clean(it)) }
             if (!hidden) {
@@ -76,7 +78,7 @@ object GedcomExporter {
             f.husband?.let { line(1, "HUSB", "@I$it@") }
             f.wife?.let { line(1, "WIFE", "@I$it@") }
             f.children.forEach { line(1, "CHIL", "@I$it@") }
-            if (f.year != null) { line(1, "MARR"); line(2, "DATE", f.year.toString()) }
+            if (f.date != null) { line(1, "MARR"); line(2, "DATE", f.date) }
         }
         line(0, "TRLR")
         return out.toString()
@@ -89,5 +91,13 @@ object GedcomExporter {
     }
 
     /** GEDCOM lines cannot contain line breaks, and '@' must be doubled. */
+    private val MONTHS = listOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+
+    /** GEDCOM date: "12 SEP 1985", "SEP 1985", "1985" or "12 SEP" (year unknown). */
+    private fun date(year: Int?, month: Int?, day: Int?): String? {
+        val m = month?.takeIf { it in 1..12 }?.let { MONTHS[it - 1] }
+        return listOfNotNull(day?.takeIf { m != null }?.toString(), m, year?.toString()).joinToString(" ").ifEmpty { null }
+    }
+
     private fun clean(s: String) = s.replace("\n", " ").replace("@", "@@").trim()
 }

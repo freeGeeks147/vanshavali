@@ -3,6 +3,8 @@
 
     <!-- Internet is used only for shared (cloud) families; the phone's own tree works offline. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Morning reminders of birthdays, anniversaries, punyatithi and shraddh. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".VanshavaliApp"

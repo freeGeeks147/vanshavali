@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.security.SecureRandom
 import java.util.Date
@@ -47,7 +48,7 @@ enum class Role {
 }
 
 data class FamilySummary(val id: String, val name: String, val role: Role)
-data class Member(val uid: String, val name: String, val role: Role)
+data class Member(val uid: String, val name: String, val role: Role, val personId: Long? = null)
 data class Profile(val name: String?, val familyIds: List<String>)
 
 sealed interface JoinResult {
@@ -61,10 +62,14 @@ sealed interface JoinResult {
  *
  *  users/{uid}                          name, familyIds
  *  families/{familyId}                  name, ownerUid, createdAt
- *  families/{familyId}/members/{uid}    role (owner | editor | viewer), name, invite, joinedAt
+ *  families/{familyId}/members/{uid}    role (owner | editor | viewer), name, invite, joinedAt,
+ *                                       personId (who they are in the tree)
  *  families/{familyId}/persons/{id}     one family member of the tree
  *  families/{familyId}/marriages/{id}
  *  invites/{code}                       familyId, role, createdBy, createdAt, expiresAt
+ *  phoneInvites/{phone}_{familyId}      familyId, familyName, personId, personName, role, invitedBy:
+ *                                       written when an editor adds someone's mobile number; that
+ *                                       person joins automatically when they sign in with it
  *
  * When the app was built without Firebase's config file, [isAvailable] is false and nothing
  * here touches Firebase.
@@ -123,14 +128,34 @@ class CloudManager(context: Context, scope: CoroutineScope) {
             }
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    /** This user's role in the active family (null while unknown or when not a member). */
-    val activeRole: StateFlow<Role?> = combine(user, activeFamilyId) { u, f -> u?.uid to f }
+    /** This user's membership of the active family (null while unknown or when not a member). */
+    val activeMember: StateFlow<Member?> = combine(user, activeFamilyId) { u, f -> u?.uid to f }
         .distinctUntilChanged()
         .flatMapLatest { (uid, fid) ->
             if (uid == null || fid == null) flowOf(null)
             else documentFlow(db.collection("families").document(fid).collection("members").document(uid))
-                .map { Role.from(it?.getString("role")) }
+                .map { it?.toMember() }
         }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** This user's role in the active family (null while unknown or when not a member). */
+    val activeRole: StateFlow<Role?> = activeMember.map { it?.role }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** The signed-in mobile number, e.g. "+919876543210". */
+    val myPhone: String? get() = auth.currentUser?.phoneNumber?.takeIf { isAvailable }
+
+    /** Families joined automatically at the last sign-in (for a welcome message). */
+    val autoJoined = MutableStateFlow<List<String>>(emptyList())
+
+    init {
+        if (isAvailable) {
+            // Whenever someone signs in, join the families whose tree has their mobile number.
+            scope.launch {
+                user.map { it?.uid }.distinctUntilChanged().collect { uid ->
+                    if (uid != null) runCatching { acceptPhoneInvites() }
+                }
+            }
+        }
+    }
 
     val activeFamilyName: StateFlow<String?> = combine(activeFamilyId, families) { id, list ->
         list.firstOrNull { it.id == id }?.name
@@ -140,9 +165,7 @@ class CloudManager(context: Context, scope: CoroutineScope) {
         val registration = db.collection("families").document(familyId).collection("members")
             .orderBy("joinedAt", Query.Direction.ASCENDING)
             .addSnapshotListener { snapshot, _ ->
-                trySend(snapshot?.documents.orEmpty().mapNotNull { d ->
-                    Role.from(d.getString("role"))?.let { Member(d.id, d.getString("name").orEmpty(), it) }
-                })
+                trySend(snapshot?.documents.orEmpty().mapNotNull { it.toMember() })
             }
         awaitClose { registration.remove() }
     }
@@ -174,7 +197,54 @@ class CloudManager(context: Context, scope: CoroutineScope) {
     private fun uid(): String = auth.currentUser?.uid ?: error("Not signed in")
 
     suspend fun saveName(name: String) {
-        db.collection("users").document(uid()).set(mapOf("name" to name.trim()), SetOptions.merge()).await()
+        val uid = uid()
+        db.collection("users").document(uid).set(mapOf("name" to name.trim()), SetOptions.merge()).await()
+        // Show the new name in every family's member list too.
+        for (id in profile.value?.familyIds.orEmpty()) {
+            runCatching {
+                db.collection("families").document(id).collection("members").document(uid).update("name", name.trim()).await()
+            }
+        }
+    }
+
+    /**
+     * Joins every family where an editor added this user's mobile number to the tree, linked to
+     * that person. Returns the ids of families joined now. Needs internet.
+     */
+    suspend fun acceptPhoneInvites(): List<String> {
+        val uid = uid()
+        val phone = myPhone ?: return emptyList()
+        val invites = db.collection("phoneInvites").whereEqualTo("phone", phone).get().await().documents
+        val joined = mutableListOf<String>()
+        for (invite in invites) {
+            val familyId = invite.getString("familyId") ?: continue
+            val role = invite.getString("role") ?: continue
+            val members = db.collection("families").document(familyId).collection("members")
+            val already = runCatching { members.document(uid).get().await().exists() }.getOrDefault(false)
+            if (!already) {
+                val name = profile.value?.name?.takeIf { it.isNotBlank() } ?: invite.getString("personName").orEmpty()
+                db.batch()
+                    .set(
+                        members.document(uid),
+                        mapOf("role" to role, "name" to name, "personId" to invite.getLong("personId"), "joinedAt" to FieldValue.serverTimestamp()),
+                    )
+                    .set(db.collection("users").document(uid), mapOf("familyIds" to FieldValue.arrayUnion(familyId)), SetOptions.merge())
+                    .commit().await()
+                joined += familyId
+            }
+            runCatching { invite.reference.delete().await() }
+        }
+        if (joined.isNotEmpty()) {
+            if (selectedFamily.value == null) selectFamily(joined.first())
+            autoJoined.value = joined
+        }
+        return joined
+    }
+
+    /** Records which person in the active family's tree this user is. */
+    suspend fun setMyPersonId(familyId: String, personId: Long?) {
+        db.collection("families").document(familyId).collection("members").document(uid())
+            .update("personId", personId).await()
     }
 
     // ---- Families ----
@@ -247,6 +317,9 @@ class CloudManager(context: Context, scope: CoroutineScope) {
             .commit().await()
         if (selectedFamily.value == familyId) selectFamily(null)
     }
+
+    private fun DocumentSnapshot.toMember(): Member? =
+        Role.from(getString("role"))?.let { Member(id, getString("name").orEmpty(), it, getLong("personId")) }
 
     private fun documentFlow(ref: DocumentReference): Flow<DocumentSnapshot?> = callbackFlow {
         val registration = ref.addSnapshotListener { snapshot, error ->

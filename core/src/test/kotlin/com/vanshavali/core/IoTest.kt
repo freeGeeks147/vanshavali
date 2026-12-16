@@ -14,6 +14,20 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class IoTest {
+    @Test fun datesTithiAndPhoneSurviveBackupAndExport() {
+        val dada = Person(1, "Ramesh", isLiving = false, deathYear = 2010, deathMonth = 9, deathDay = 30,
+            deathTithi = com.vanshavali.core.model.HinduDate(6, com.vanshavali.core.model.Paksha.KRISHNA, 9))
+        val me = Person(2, "Anshu", fatherId = 1, phone = "+919900000000", birthYear = 1990, birthMonth = 3, birthDay = 5)
+        val backup = FamilyBackup(persons = listOf(dada, me), marriages = listOf(Marriage(5, 1, 2, 1980, 2, 14)))
+        assertEquals(backup.persons, BackupCodec.decode(BackupCodec.encode(backup)).persons)
+        assertEquals(backup.marriages, BackupCodec.decode(BackupCodec.encode(backup)).marriages)
+        val ged = GedcomExporter.export(com.vanshavali.core.graph.FamilyGraph(backup.persons, backup.marriages))
+        assertTrue("1 BIRT\n2 DATE 5 MAR 1990" in ged)
+        assertTrue("1 DEAT\n2 DATE 30 SEP 2010\n1 _TITHI 6K9" in ged)
+        assertTrue("2 DATE 14 FEB 1980" in ged)
+        assertFalse("+919900000000" in ged)
+    }
+
     @Test fun backupRoundTrip() {
         val backup = FamilyBackup(persons = SampleFamily.persons, marriages = SampleFamily.marriages)
         val decoded = BackupCodec.decode(BackupCodec.encode(backup))

@@ -19,6 +19,11 @@ class VanshavaliApp : Application() {
 
     val appScope = MainScope()
 
+    override fun onCreate() {
+        super.onCreate()
+        Reminders.schedule(this)
+    }
+
     /** Problems reported by the cloud (no permission, network, ...), shown as messages. */
     val cloudErrors = MutableSharedFlow<Exception>(extraBufferCapacity = 8)
 
@@ -29,7 +34,12 @@ class VanshavaliApp : Application() {
 
     private fun storeFor(uid: String?, familyId: String?): FamilyStore =
         if (uid != null && familyId != null) {
-            FirestoreFamilyStore(familyId, uid, appScope, onError = { cloudErrors.tryEmit(it) })
+            FirestoreFamilyStore(
+                familyId, uid, appScope,
+                onError = { cloudErrors.tryEmit(it) },
+                myPhone = cloud.myPhone,
+                familyName = { cloud.families.value.firstOrNull { it.id == familyId }?.name },
+            )
         } else phoneStore
 
     /** The family the app is showing: the phone's own tree, or a shared cloud family. */

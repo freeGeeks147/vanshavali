@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.vanshavali.core.model.Gender
+import com.vanshavali.core.model.HinduDate
 import com.vanshavali.core.model.Marriage
 import com.vanshavali.core.model.Person
 
@@ -23,6 +24,14 @@ data class PersonEntity(
     val kuldevta: String?,
     val notes: String?,
     val updatedAt: Long = System.currentTimeMillis(),
+    // Added in database version 2.
+    val phone: String? = null,
+    val birthMonth: Int? = null,
+    val birthDay: Int? = null,
+    val deathMonth: Int? = null,
+    val deathDay: Int? = null,
+    /** HinduDate.encode(), e.g. "6K9". */
+    val deathTithi: String? = null,
 )
 
 @Entity(tableName = "marriages", indices = [Index(value = ["partner1Id", "partner2Id"], unique = true)])
@@ -31,6 +40,9 @@ data class MarriageEntity(
     val partner1Id: Long,
     val partner2Id: Long,
     val marriageYear: Int?,
+    // Added in database version 2.
+    val marriageMonth: Int? = null,
+    val marriageDay: Int? = null,
 )
 
 fun PersonEntity.toModel() = Person(
@@ -47,6 +59,12 @@ fun PersonEntity.toModel() = Person(
     nativePlace = nativePlace,
     kuldevta = kuldevta,
     notes = notes,
+    phone = phone,
+    birthMonth = birthMonth,
+    birthDay = birthDay,
+    deathMonth = deathMonth,
+    deathDay = deathDay,
+    deathTithi = HinduDate.decode(deathTithi),
 )
 
 fun Person.toEntity() = PersonEntity(
@@ -63,8 +81,16 @@ fun Person.toEntity() = PersonEntity(
     nativePlace = nativePlace?.trim()?.ifEmpty { null },
     kuldevta = kuldevta?.trim()?.ifEmpty { null },
     notes = notes?.trim()?.ifEmpty { null },
+    phone = phone?.trim()?.ifEmpty { null },
+    birthMonth = birthMonth,
+    birthDay = birthDay,
+    deathMonth = deathMonth,
+    deathDay = deathDay,
+    deathTithi = deathTithi?.encode(),
 )
 
-fun MarriageEntity.toModel() = Marriage(id, partner1Id, partner2Id, marriageYear)
+fun MarriageEntity.toModel() = Marriage(id, partner1Id, partner2Id, marriageYear, marriageMonth, marriageDay)
 
-fun Marriage.toEntity(): MarriageEntity = normalized().let { MarriageEntity(it.id, it.partner1Id, it.partner2Id, it.marriageYear) }
+fun Marriage.toEntity(): MarriageEntity = normalized().let {
+    MarriageEntity(it.id, it.partner1Id, it.partner2Id, it.marriageYear, it.marriageMonth, it.marriageDay)
+}

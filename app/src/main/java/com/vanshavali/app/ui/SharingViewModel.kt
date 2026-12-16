@@ -146,7 +146,7 @@ class SharingViewModel(app: Application) : AndroidViewModel(app) {
 
     fun createFamily(name: String, copyPhoneTree: Boolean) = run {
         val familyId = cloud.createFamily(name)
-        if (copyPhoneTree) copyPhoneTreeInto(familyId, FamilyGraph.EMPTY)
+        if (copyPhoneTree) copyPhoneTreeInto(familyId, FamilyGraph.EMPTY, name)
         cloud.selectFamily(familyId)
         say(R.string.msg_family_created, name)
     }
@@ -162,16 +162,21 @@ class SharingViewModel(app: Application) : AndroidViewModel(app) {
     /** Adds everyone from this phone's own tree to the shared family, with new ids. */
     fun copyPhoneTreeIntoActiveFamily() = run {
         val familyId = cloud.activeFamilyId.value ?: return@run
-        copyPhoneTreeInto(familyId, vanshavali.activeStore.value.snapshot())
+        copyPhoneTreeInto(familyId, vanshavali.activeStore.value.snapshot(), cloud.activeFamilyName.value)
         say(R.string.msg_copied)
     }
 
-    private suspend fun copyPhoneTreeInto(familyId: String, current: FamilyGraph) {
+    private suspend fun copyPhoneTreeInto(familyId: String, current: FamilyGraph, familyName: String?) {
         val uid = cloud.user.value?.uid ?: return
         val phone = vanshavali.phoneStore.snapshot()
         if (phone.isEmpty()) return
         val changes = FamilyEditor(current).importBackup(FamilyBackup(persons = phone.people, marriages = phone.marriages), replaceExisting = false)
-        FirestoreFamilyStore(familyId, uid, viewModelScope, onError = { vanshavali.cloudErrors.tryEmit(it) }).apply(changes)
+        FirestoreFamilyStore(
+            familyId, uid, viewModelScope,
+            onError = { vanshavali.cloudErrors.tryEmit(it) },
+            myPhone = cloud.myPhone,
+            familyName = { familyName },
+        ).apply(changes)
     }
 
     fun invite(role: Role) = run {

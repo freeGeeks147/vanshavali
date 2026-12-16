@@ -45,6 +45,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vanshavali.app.R
 import com.vanshavali.app.ui.FamilyViewModel
+import com.vanshavali.app.ui.Phones
+import com.vanshavali.app.ui.components.DayMonthDialog
+import com.vanshavali.app.ui.components.TithiDialog
+import com.vanshavali.app.ui.components.dayMonthLabel
+import com.vanshavali.app.ui.components.hinduDateLabel
+import com.vanshavali.core.calendar.FamilyCalendar
+import com.vanshavali.core.model.HinduDate
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Surface
 import com.vanshavali.core.gotra.GotraAdvisor
 import com.vanshavali.core.gotra.GotraNames
 import com.vanshavali.core.graph.FamilyGraph
@@ -97,8 +106,11 @@ fun EditPersonScreen(
                     else -> Person(givenName = "")
                 }
             }
+            val purnimanta by vm.purnimanta.collectAsStateWithLifecycle()
             PersonForm(
                 modifier = Modifier.padding(padding),
+                purnimanta = purnimanta,
+                onPurnimantaChange = vm::setPurnimanta,
                 initial = initial,
                 // Gotra a new child/sibling would inherit, shown as a hint under the field.
                 inheritedGotra = inheritedGotraHint(g, personId, ofId, relation),
@@ -126,6 +138,8 @@ private fun inheritedGotraHint(g: FamilyGraph, personId: Long?, ofId: Long?, rel
 @Composable
 private fun PersonForm(
     modifier: Modifier,
+    purnimanta: Boolean,
+    onPurnimantaChange: (Boolean) -> Unit,
     initial: Person,
     inheritedGotra: String?,
     onSave: (Person) -> Unit,
@@ -141,6 +155,13 @@ private fun PersonForm(
     var kuldevta by rememberSaveable { mutableStateOf(initial.kuldevta ?: "") }
     var notes by rememberSaveable { mutableStateOf(initial.notes ?: "") }
     var showErrors by rememberSaveable { mutableStateOf(false) }
+    var phone by rememberSaveable { mutableStateOf(initial.phone?.let { Phones.pretty(it) } ?: "") }
+    var birthMonth by rememberSaveable { mutableStateOf(initial.birthMonth) }
+    var birthDay by rememberSaveable { mutableStateOf(initial.birthDay) }
+    var deathMonth by rememberSaveable { mutableStateOf(initial.deathMonth) }
+    var deathDay by rememberSaveable { mutableStateOf(initial.deathDay) }
+    var deathTithi by rememberSaveable { mutableStateOf(initial.deathTithi?.encode()) }
+    var picking by rememberSaveable { mutableStateOf<String?>(null) } // "birth", "death" or "tithi"
 
     val thisYear = Year.now().value
     fun parseYear(s: String): Int? = s.trim().toIntOrNull()
@@ -149,7 +170,8 @@ private fun PersonForm(
     val birthError = yearError(birthYear)
     val deathError = !isLiving && (yearError(deathYear) ||
         (parseYear(birthYear) != null && parseYear(deathYear) != null && parseYear(deathYear)!! < parseYear(birthYear)!!))
-    val hasErrors = nameError || birthError || deathError
+    val phoneError = isLiving && phone.isNotBlank() && Phones.normalize(phone) == null
+    val hasErrors = nameError || birthError || deathError || phoneError
 
     val words = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
     val numbers = KeyboardOptions(keyboardType = KeyboardType.Number)
@@ -200,6 +222,47 @@ private fun PersonForm(
             }
         }
         Text(stringResource(R.string.year_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        DateRow(
+            label = stringResource(R.string.birthday),
+            value = dayMonthLabel(birthMonth, birthDay),
+            hint = stringResource(R.string.birthday_hint),
+            onClick = { picking = "birth" },
+        )
+        if (!isLiving) {
+            DateRow(
+                label = stringResource(R.string.date_of_passing),
+                value = dayMonthLabel(deathMonth, deathDay),
+                hint = stringResource(R.string.date_of_passing_hint),
+                onClick = { picking = "death" },
+            )
+            // The tithi: as recorded, or worked out from the full date of passing.
+            val recorded = HinduDate.decode(deathTithi)
+            val estimated = remember(deathYear, deathMonth, deathDay, recorded) {
+                if (recorded != null) null
+                else FamilyCalendar.deathTithi(
+                    Person(givenName = "", isLiving = false, deathYear = parseYear(deathYear), deathMonth = deathMonth, deathDay = deathDay),
+                )?.first
+            }
+            DateRow(
+                label = stringResource(R.string.tithi_of_passing),
+                value = recorded?.let { hinduDateLabel(it, purnimanta) },
+                hint = estimated?.let { stringResource(R.string.tithi_estimated, hinduDateLabel(it, purnimanta)) }
+                    ?: stringResource(R.string.tithi_of_passing_hint),
+                onClick = { picking = "tithi" },
+            )
+        }
+        if (isLiving) {
+            OutlinedTextField(
+                value = phone, onValueChange = { phone = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }.take(18) },
+                label = { Text(stringResource(R.string.mobile_number)) },
+                prefix = { if (!phone.trim().startsWith("+")) Text("+91 ") },
+                isError = showErrors && phoneError,
+                supportingText = { Text(stringResource(if (showErrors && phoneError) R.string.err_phone else R.string.phone_hint)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                singleLine = true, modifier = Modifier.fillMaxWidth(),
+            )
+        }
 
         OutlinedTextField(
             value = gotra, onValueChange = { gotra = it },
@@ -252,11 +315,55 @@ private fun PersonForm(
                             nativePlace = nativePlace.trim().ifEmpty { null },
                             kuldevta = kuldevta.trim().ifEmpty { null },
                             notes = notes.trim().ifEmpty { null },
+                            phone = if (isLiving) Phones.normalize(phone) else initial.phone,
+                            birthMonth = birthMonth,
+                            birthDay = birthDay,
+                            deathMonth = if (isLiving) null else deathMonth,
+                            deathDay = if (isLiving) null else deathDay,
+                            deathTithi = if (isLiving) null else HinduDate.decode(deathTithi),
                         ),
                     )
                 }
             },
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.save)) }
+    }
+
+    when (picking) {
+        "birth" -> DayMonthDialog(
+            title = stringResource(R.string.birthday), initialMonth = birthMonth, initialDay = birthDay,
+            onDismiss = { picking = null },
+            onClear = { birthMonth = null; birthDay = null; picking = null },
+            onPick = { m, d, _ -> birthMonth = m; birthDay = d; picking = null },
+        )
+        "death" -> DayMonthDialog(
+            title = stringResource(R.string.date_of_passing), initialMonth = deathMonth, initialDay = deathDay,
+            onDismiss = { picking = null },
+            onClear = { deathMonth = null; deathDay = null; picking = null },
+            onPick = { m, d, _ -> deathMonth = m; deathDay = d; picking = null },
+        )
+        "tithi" -> TithiDialog(
+            title = stringResource(R.string.tithi_of_passing), initial = HinduDate.decode(deathTithi),
+            purnimanta = purnimanta, onPurnimantaChange = onPurnimantaChange,
+            onDismiss = { picking = null },
+            onClear = { deathTithi = null; picking = null },
+            onPick = { deathTithi = it.encode(); picking = null },
+        )
+    }
+}
+
+/** A tappable row showing a date (or a hint when it is not set). */
+@Composable
+private fun DateRow(label: String, value: String?, hint: String, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium)
+            Text(value ?: stringResource(R.string.tap_to_set), style = MaterialTheme.typography.bodyLarge)
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
