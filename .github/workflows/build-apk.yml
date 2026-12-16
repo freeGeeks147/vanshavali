@@ -1,9 +1,10 @@
 # Builds an installable APK on every push. Pushes to main also publish it as a GitHub Release,
 # so it can be downloaded straight onto a phone from the repository's Releases page.
 #
-# Pushes to main also publish the install page (web/, with the APK) and the Firestore security rules
-# to Firebase, signing in to Google without any stored key (workload identity federation, allowed
-# only for this repository's main branch).
+# Optionally, pushes to main also publish the install page (web/, with the APK) and the Firestore
+# security rules to Firebase, signing in to Google without a stored key (workload identity
+# federation). This runs only once the repository variables FIREBASE_WIF_PROVIDER and
+# FIREBASE_DEPLOY_ACCOUNT are set; until then publish by hand (docs/FIREBASE_SETUP.md).
 #
 # Set the repository secret VANSHAVALI_KEYSTORE_PASSWORD (Settings → Secrets and variables →
 # Actions) so every build is signed with the same key (app/signing/). Without it, builds still
@@ -72,14 +73,14 @@ jobs:
           files: vanshavali-${{ github.run_number }}.apk
 
       - name: Sign in to Google
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && vars.FIREBASE_WIF_PROVIDER != ''
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: projects/257097162585/locations/global/workloadIdentityPools/github/providers/vanshavali
-          service_account: github-deploy@vanshavali-3dc0a.iam.gserviceaccount.com
+          workload_identity_provider: ${{ vars.FIREBASE_WIF_PROVIDER }}
+          service_account: ${{ vars.FIREBASE_DEPLOY_ACCOUNT }}
 
       - name: Publish install page and security rules
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && vars.FIREBASE_WIF_PROVIDER != ''
         run: |
           cp vanshavali-${{ github.run_number }}.apk web/vanshavali.apk
           npx --yes firebase-tools@14 deploy --only hosting,firestore:rules --project vanshavali-3dc0a --non-interactive

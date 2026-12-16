@@ -31,8 +31,9 @@ and it still works without internet. Switching sharing on needs a one-time Fireb
 ## Install on a phone without a computer
 
 Every push to `main` is built by GitHub (`.github/workflows/build-apk.yml`), published on the
-repository's **Releases** page, and put on the public install page **https://vanshavali-3dc0a.web.app**
-(the link the app's WhatsApp invitations send). The same build also publishes `firestore.rules`.
+repository's **Releases** page. Relatives install from the public page **https://vanshavali-3dc0a.web.app**
+(the link the app's WhatsApp invitations send); it holds the APK and is published to Firebase Hosting
+(automatically from the build once the deploy variables in the workflow are set, by hand until then).
 
 ## Run it from Android Studio
 
@@ -72,8 +73,8 @@ app/    Android app (Kotlin, Jetpack Compose, Material 3, Room database)
   cloud/     Firebase: sign-in, families, invites, members, and the Firestore-backed shared tree
   ui/        ViewModels, navigation, theme, screens
 tools/gen_strings.py   Generates the English + Hindi strings.xml from one table
-firestore.rules        Cloud security rules (published by the main-branch build)
-web/                   Install page for relatives (published by the main-branch build, with the APK)
+firestore.rules        Cloud security rules for Firestore
+web/                   Install page for relatives (Firebase Hosting, with the APK)
 docs/FIREBASE_SETUP.md Switching on family sharing
 docs/PRODUCT_PLAN.md   Vision, roadmap, privacy and legal notes
 ```
