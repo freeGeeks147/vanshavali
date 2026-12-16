@@ -7,6 +7,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -47,7 +49,14 @@ class AppFlowTest {
     }
 
     private fun waitFor(text: String) {
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        try {
+            compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        } catch (e: Throwable) {
+            // Show what was on screen instead.
+            snap("fail-" + text.filter { it.isLetterOrDigit() }.take(30))
+            println(compose.onRoot(useUnmergedTree = true).printToString())
+            throw e
+        }
     }
 
     private fun addRelative(card: String, name: String, choice: String? = null) {

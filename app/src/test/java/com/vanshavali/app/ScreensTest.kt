@@ -182,7 +182,7 @@ class ScreensTest {
         snap("11-add-father")
         kind.value = RelationKind.SON
         snap("12-add-child-ask")
-        compose.onNodeWithText("daughter").performClick()
+        compose.onNodeWithText("Daughter").performClick()
         snap("13-add-daughter")
     }
 

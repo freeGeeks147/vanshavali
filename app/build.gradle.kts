@@ -71,6 +71,7 @@ android {
             isIncludeAndroidResources = true
             all { test ->
                 test.systemProperty("robolectric.graphicsMode", "NATIVE")
+                test.systemProperty("robolectric.logging", "stdout")
                 test.systemProperty("screenshots.dir", rootProject.layout.buildDirectory.dir("screenshots").get().asFile.absolutePath)
                 test.maxHeapSize = "2g"
             }

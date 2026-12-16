@@ -79,6 +79,10 @@ jobs:
           gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
             --title "Screenshots: $GITHUB_REF_NAME" --notes "Pictures of the app's screens, made by the screen tests of the latest build of $GITHUB_REF_NAME."
           gh release upload "$tag" build/screenshots/*.png --clobber
+          # Test results (with the app's log) of failed screen tests, to see what went wrong.
+          for f in app/build/test-results/testDebugUnitTest/*.xml; do
+            grep -q '<failure' "$f" && cp "$f" "results-$(basename "$f" .xml).txt" && gh release upload "$tag" "results-$(basename "$f" .xml).txt" --clobber || true
+          done
 
       - name: Publish release with the APK
         if: github.ref == 'refs/heads/main'
