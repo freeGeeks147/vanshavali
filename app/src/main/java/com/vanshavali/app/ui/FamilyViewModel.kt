@@ -7,7 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.vanshavali.app.R
 import com.vanshavali.app.VanshavaliApp
+import com.vanshavali.app.cloud.JoinRequest
 import com.vanshavali.app.data.FamilyRepository
+import com.vanshavali.app.feed.PostKind
 import com.vanshavali.core.calendar.EventKind
 import com.vanshavali.core.calendar.FamilyCalendar
 import com.vanshavali.core.calendar.FamilyEvent
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -189,9 +192,87 @@ class FamilyViewModel(app: Application) : AndroidViewModel(app) {
     private fun text(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
     private fun say(id: Int, vararg args: Any) { _messages.tryEmit(text(id, *args)) }
 
+    // ---- People asking to join ----
+
+    /** The example family has one made-up request, to show what it looks like. */
+    private val exampleRequests = MutableStateFlow<List<JoinRequest>>(emptyList())
+
+    /** People asking to join the family shown, for those who may let them in. */
+    val requests: StateFlow<List<JoinRequest>> = combine(cloud.activeFamilyId, canEdit, exampleMode) { familyId, edit, example ->
+        Triple(familyId, edit, example)
+    }.distinctUntilChanged().flatMapLatest { (familyId, edit, example) ->
+        when {
+            example -> exampleRequests
+            familyId == null || !edit || !cloud.isAvailable -> flowOf(emptyList())
+            else -> cloud.requests(familyId)
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** The user's name, as the family knows them. */
+    fun myName(): String =
+        me.value?.let { graph.value?.get(it)?.displayName } ?: cloud.profile.value?.name?.takeIf { it.isNotBlank() } ?: ""
+
+    fun accept(request: JoinRequest) {
+        if (exampleMode.value) {
+            exampleRequests.value = exampleRequests.value - request
+            say(R.string.msg_example_accepted, request.displayName)
+            return
+        }
+        val familyId = cloud.activeFamilyId.value ?: return
+        viewModelScope.launch {
+            try {
+                cloud.acceptRequest(familyId, request, myName())
+                say(R.string.msg_request_accepted, request.displayName)
+            } catch (e: Exception) {
+                say(R.string.err_cloud, e.message ?: "")
+            }
+        }
+    }
+
+    fun decline(request: JoinRequest) {
+        if (exampleMode.value) { exampleRequests.value = exampleRequests.value - request; return }
+        val familyId = cloud.activeFamilyId.value ?: return
+        viewModelScope.launch {
+            try {
+                cloud.declineRequest(familyId, request, myName())
+                say(R.string.msg_request_declined, request.displayName)
+            } catch (e: Exception) {
+                say(R.string.err_cloud, e.message ?: "")
+            }
+        }
+    }
+
+    /** True while this user waits for a family to accept their request. */
+    val waitingForApproval = MutableStateFlow(cloud.isAvailable && cloud.pendingRequests().isNotEmpty())
+
+    /** Looks whether the families this user asked have answered (at start and whenever the app is opened). */
+    fun checkMyRequests() {
+        if (!cloud.isAvailable || cloud.pendingRequests().isEmpty()) { waitingForApproval.value = false; return }
+        viewModelScope.launch {
+            val news = runCatching { Joiner(vanshavali).checkRequests(me.value) }.getOrNull() ?: return@launch
+            news.joined.forEach { say(R.string.msg_you_were_accepted, it) }
+            news.declined.forEach { say(R.string.msg_you_were_declined, it) }
+            if (news.joined.isNotEmpty()) goToMe()
+            waitingForApproval.value = cloud.pendingRequests().isNotEmpty()
+        }
+    }
+
+    fun cancelMyRequests() {
+        viewModelScope.launch {
+            cloud.pendingRequests().forEach { runCatching { cloud.cancelRequest(it) } }
+            waitingForApproval.value = false
+        }
+    }
+
     // ---- Example family ----
 
     fun startExample() {
+        exampleRequests.value = listOf(
+            JoinRequest(
+                uid = "example-request", name = "Rohan", surname = "Gupta", gender = Gender.MALE,
+                relation = RelationKind.SISTER, personId = ExampleFamilies.RIYA, personName = "Riya Gupta",
+            ),
+        )
         vanshavali.setExampleMode(true)
     }
 
@@ -225,8 +306,10 @@ class FamilyViewModel(app: Application) : AndroidViewModel(app) {
                 birthYear = draft.birthYear,
             )
             val placeholder = text(R.string.placeholder_father, g[ofId]?.givenName ?: "")
-            repository.addRelative(ofId, kind, person, placeholder)
+            val newId = repository.addRelative(ofId, kind, person, placeholder)
             say(R.string.msg_added, person.givenName)
+            // The family hears about it in their news.
+            runCatching { vanshavali.activeFeed.value?.post(PostKind.ADDED, myName(), personIds = listOf(newId, ofId), relation = kind) }
         }
     }
 

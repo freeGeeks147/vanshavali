@@ -46,7 +46,6 @@ class SharingViewModel(app: Application) : AndroidViewModel(app) {
 
     val step = MutableStateFlow<PhoneStep>(PhoneStep.EnterPhone)
     val busy = MutableStateFlow(false)
-    val lastInvite = MutableStateFlow<Pair<String, Role>?>(null)
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -177,11 +176,6 @@ class SharingViewModel(app: Application) : AndroidViewModel(app) {
             myPhone = cloud.myPhone,
             familyName = { familyName },
         ).apply(changes)
-    }
-
-    fun invite(role: Role) = run {
-        val familyId = cloud.activeFamilyId.value ?: return@run
-        lastInvite.value = cloud.createInvite(familyId, role) to role
     }
 
     fun setRole(member: Member, role: Role) = run {

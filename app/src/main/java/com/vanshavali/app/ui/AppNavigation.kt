@@ -1,9 +1,26 @@
 package com.vanshavali.app.ui
 
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.vanshavali.app.R
+import com.vanshavali.app.ui.screens.CommentsScreen
+import com.vanshavali.app.ui.screens.ComposePostScreen
+import com.vanshavali.app.ui.screens.FeedScreen
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -30,17 +47,52 @@ object Routes {
     const val BACKUP = "backup"
     const val MEMBERS = "members"
     const val UPCOMING = "upcoming"
+    const val COMPOSE = "compose"
+    const val COMMENTS = "comments/{id}"
 
     fun edit(id: Long) = "edit/$id"
     fun tree(id: Long, mode: TreeMode = TreeMode.DESCENDANTS) = "tree/$id?mode=${mode.name}"
     fun qr(id: Long) = "qr/$id"
+    fun comments(postId: String) = "comments/$postId"
 }
+
+/** The two pages at the bottom of the home screen. */
+enum class HomeTab { FAMILY, NEWS }
 
 @Composable
 fun AppNavigation(openedLink: MutableStateFlow<String?> = MutableStateFlow(null)) {
     val nav = rememberNavController()
     val vm: FamilyViewModel = viewModel()
+    val feedVm: FeedViewModel = viewModel()
     val snackbar = remember { SnackbarHostState() }
+    var tab by rememberSaveable { mutableStateOf(HomeTab.FAMILY) }
+    val unread by feedVm.unread.collectAsStateWithLifecycle()
+    val requests by vm.requests.collectAsStateWithLifecycle()
+    val graph by vm.graph.collectAsStateWithLifecycle()
+    val bottomBar: @Composable () -> Unit = {
+        NavigationBar {
+            NavigationBarItem(
+                selected = tab == HomeTab.FAMILY,
+                onClick = { tab = HomeTab.FAMILY },
+                icon = {
+                    BadgedBox(badge = { if (requests.isNotEmpty()) Badge { Text("${requests.size}") } }) {
+                        Icon(painterResource(R.drawable.ic_tree), null)
+                    }
+                },
+                label = { Text(stringResource(R.string.tab_family)) },
+            )
+            NavigationBarItem(
+                selected = tab == HomeTab.NEWS,
+                onClick = { tab = HomeTab.NEWS },
+                icon = {
+                    BadgedBox(badge = { if (unread > 0 && tab != HomeTab.NEWS) Badge { Text(if (unread > 99) "99+" else "$unread") } }) {
+                        Icon(painterResource(R.drawable.ic_news), null)
+                    }
+                },
+                label = { Text(stringResource(R.string.tab_news)) },
+            )
+        }
+    }
     // A link the app was opened with waits here until the join screen takes it.
     val pendingLink = remember { MutableStateFlow<String?>(null) }
 
@@ -63,7 +115,22 @@ fun AppNavigation(openedLink: MutableStateFlow<String?> = MutableStateFlow(null)
 
     NavHost(navController = nav, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
+            // A new user (empty tree) always sees the welcome on the family page.
+            if (tab == HomeTab.NEWS && graph?.isEmpty() == false) {
+                FeedScreen(
+                    vm = vm,
+                    feedVm = feedVm,
+                    snackbar = snackbar,
+                    bottomBar = bottomBar,
+                    onCompose = { nav.navigate(Routes.COMPOSE) },
+                    onComments = { nav.navigate(Routes.comments(it)) },
+                    onOpenPerson = { vm.open(it); tab = HomeTab.FAMILY },
+                    onShowQr = { vm.me.value?.let { nav.navigate(Routes.qr(it)) } ?: run { tab = HomeTab.FAMILY } },
+                )
+                return@composable
+            }
             FamilyScreen(
+                bottomBar = bottomBar,
                 vm = vm,
                 snackbar = snackbar,
                 onEdit = { nav.navigate(Routes.edit(it)) },
@@ -114,6 +181,16 @@ fun AppNavigation(openedLink: MutableStateFlow<String?> = MutableStateFlow(null)
         }
         composable(Routes.UPCOMING) {
             UpcomingScreen(vm = vm, onBack = { nav.popBackStack() }, onOpenPerson = { vm.open(it); home() })
+        }
+        composable(Routes.COMPOSE) {
+            ComposePostScreen(vm = vm, feedVm = feedVm, onBack = { nav.popBackStack() })
+        }
+        composable(Routes.COMMENTS, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+            CommentsScreen(
+                vm = vm, feedVm = feedVm, postId = entry.arguments?.getString("id").orEmpty(),
+                onBack = { nav.popBackStack() },
+                onOpenPerson = { vm.open(it); tab = HomeTab.FAMILY; home() },
+            )
         }
         composable(Routes.MEMBERS) {
             SharingScreen(snackbar = snackbar, onBack = { nav.popBackStack() })

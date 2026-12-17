@@ -57,6 +57,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vanshavali.app.R
@@ -71,6 +72,7 @@ import com.vanshavali.app.ui.components.NameAndGender
 import com.vanshavali.core.graph.RelationKind
 import com.vanshavali.core.model.Gender
 import com.vanshavali.core.model.Person
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** A person's QR code: relatives scan it to join the family as that person's relative. */
@@ -88,7 +90,20 @@ fun QrScreen(
     val familyName by vm.familyName.collectAsStateWithLifecycle()
     val person = graph?.get(personId)
     val context = LocalContext.current
-    LaunchedEffect(personId) { joinVm.loadQr(personId) }
+    val ready = person != null
+    LaunchedEffect(personId, ready) { person?.let { joinVm.loadQr(it) } }
+    // Each QR code works for 10 minutes: show how long is left, then make a new one.
+    var minutesLeft by remember { mutableStateOf<Int?>(null) }
+    val current = state
+    LaunchedEffect(current) {
+        val expires = (current as? QrState.Ready)?.expiresAt ?: run { minutesLeft = null; return@LaunchedEffect }
+        while (true) {
+            val left = expires - System.currentTimeMillis()
+            if (left <= 0) { person?.let { joinVm.loadQr(it) }; break }
+            minutesLeft = ((left + 59_999) / 60_000).toInt()
+            delay(minOf(left, 15_000L))
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -102,13 +117,14 @@ fun QrScreen(
             Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
             return@Scaffold
         }
-        val shareText = (state as? QrState.Ready)?.let {
-            context.getString(R.string.qr_share_text, person.givenName, familyName ?: "", it.link)
+        val shareText = (state as? QrState.Ready)?.shareLink?.let {
+            context.getString(R.string.qr_share_text, person.givenName, familyName ?: "", it)
         }
         QrContent(
             modifier = Modifier.padding(padding),
             person = person,
             state = state,
+            minutesLeft = minutesLeft,
             onShare = { shareText?.let { Share.whatsApp(context, null, it) } },
             onScan = onScan,
             onRetry = { joinVm.loadQr(personId) },
@@ -122,6 +138,7 @@ fun QrContent(
     modifier: Modifier = Modifier,
     person: Person,
     state: QrState,
+    minutesLeft: Int? = null,
     onShare: () -> Unit,
     onScan: () -> Unit,
     onRetry: () -> Unit,
@@ -151,6 +168,11 @@ fun QrContent(
                 }
                 if (state.example) {
                     Text(stringResource(R.string.qr_example_note), color = MaterialTheme.colorScheme.secondary, textAlign = TextAlign.Center)
+                } else if (minutesLeft != null) {
+                    Text(
+                        stringResource(R.string.qr_minutes_left, minutesLeft),
+                        color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                    )
                 }
                 Text(
                     stringResource(R.string.qr_explain, person.givenName),
@@ -159,8 +181,12 @@ fun QrContent(
                 Button(onClick = onShare, modifier = Modifier.fillMaxWidth().height(50.dp), enabled = !state.example) {
                     Icon(painterResource(R.drawable.ic_chat), null)
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.send_on_whatsapp))
+                    Text(stringResource(R.string.invite_on_whatsapp))
                 }
+                Text(
+                    stringResource(R.string.qr_share_hint), textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             is QrState.NotReady -> {
                 Text(stringResource(state.message), textAlign = TextAlign.Center)
@@ -215,6 +241,7 @@ fun JoinScreen(
         }
     }
     LaunchedEffect(state) { if (state is JoinState.Done) onDone() }
+    LaunchedEffect(state) { if (state is JoinState.Requested) vm.waitingForApproval.value = true }
 
     Scaffold(
         topBar = {
@@ -234,11 +261,13 @@ fun JoinScreen(
                     Text(stringResource(R.string.joining))
                 }
             }
+            is JoinState.Requested -> RequestSentContent(m, s.personName, onOk = onDone)
             is JoinState.Choose -> ChooseRelationContent(
                 modifier = m,
                 qrPerson = s.qrPerson,
                 familyName = s.familyName,
                 needMyName = s.needMyName,
+                asking = s.asking,
                 onChoose = { relation, name, surname, gender -> joinVm.choose(relation, vm.me.value, name, surname, gender) },
                 onJustLook = joinVm::justLook,
             )
@@ -287,6 +316,7 @@ fun ChooseRelationContent(
     qrPerson: Person,
     familyName: String,
     needMyName: Boolean,
+    asking: Boolean = false,
     onChoose: (RelationKind?, String, String, Gender) -> Unit,
     onJustLook: () -> Unit,
 ) {
@@ -317,10 +347,15 @@ fun ChooseRelationContent(
     ) {
         Initials(qrPerson, 72.dp)
         Text(
-            stringResource(R.string.who_is_to_you, qrPerson.displayName),
+            stringResource(R.string.who_is_to_you, qrPerson.displayName.ifBlank { stringResource(R.string.this_person) }),
             style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
         )
         if (familyName.isNotBlank()) Text(familyName, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (asking) {
+            Card(Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.ask_explain), Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
         FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
@@ -350,8 +385,26 @@ fun ChooseRelationContent(
             onClick = { onChoose(relation, name, surname, gender) },
             enabled = ready,
             modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) { Text(stringResource(R.string.join_family)) }
-        TextButton(onClick = onJustLook) { Text(stringResource(R.string.just_look)) }
+        ) { Text(stringResource(if (asking) R.string.send_request else R.string.join_family)) }
+        if (!asking) TextButton(onClick = onJustLook) { Text(stringResource(R.string.just_look)) }
+    }
+}
+
+/** "Request sent ✓ — someone in Suresh Sharma's family will accept you." */
+@Composable
+fun RequestSentContent(modifier: Modifier = Modifier, personName: String, onOk: () -> Unit) {
+    Column(
+        modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    ) {
+        Text("✅", fontSize = 56.sp)
+        Text(stringResource(R.string.request_sent), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Text(
+            stringResource(R.string.request_sent_explain, personName.ifBlank { stringResource(R.string.this_person) }),
+            textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge,
+        )
+        Button(onClick = onOk, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.ok)) }
     }
 }
 

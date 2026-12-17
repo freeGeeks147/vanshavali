@@ -115,7 +115,26 @@ class AppFlowTest {
         waitFor("See an example family")
         compose.onNodeWithText("See an example family").performClick()
         waitFor("Example: 10 families")
+        // Someone asks to join the example family: their request is on the home screen.
+        waitFor("Rohan Gupta wants to join")
         snap("24-app-example-home")
+        compose.onNodeWithText("Accept").performScrollTo().performClick()
+        waitFor("In a real family, Rohan Gupta would now see the family and join the tree.")
+
+        // The family's news, with today's birthday and a one-tap wish.
+        compose.onNodeWithText("News").performClick()
+        waitFor("Happy birthday, Kamla Sharma!")
+        snap("28-app-news")
+        compose.onNodeWithText("3 comments").performClick()
+        waitFor("Write a comment…")
+        compose.onNodeWithText("Write a comment…").performTextInput("Jai Shri Krishna Dadi 🙏")
+        compose.onNodeWithContentDescription("Send").performClick()
+        waitFor("Jai Shri Krishna Dadi 🙏")
+        snap("29-app-comments")
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("4 comments")
+        compose.onNodeWithText("Family").performClick()
+        waitFor("Parents of Amit")
 
         compose.onNodeWithContentDescription("Suresh Sharma").performClick()
         waitFor("Children of Suresh")

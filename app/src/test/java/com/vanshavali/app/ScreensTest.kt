@@ -26,7 +26,20 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.test.performScrollTo
+import com.vanshavali.app.cloud.JoinRequest
+import com.vanshavali.app.feed.ExampleFeed
 import com.vanshavali.app.ui.QrState
+import com.vanshavali.app.ui.components.JoinRequestCard
+import com.vanshavali.app.ui.components.WaitingCard
+import com.vanshavali.app.ui.screens.CommentsContent
+import com.vanshavali.app.ui.screens.ComposeContent
+import com.vanshavali.app.ui.screens.FeedContent
+import com.vanshavali.app.ui.screens.RequestSentContent
+import kotlinx.coroutines.runBlocking
 import com.vanshavali.app.ui.components.AddRelativeForm
 import com.vanshavali.app.ui.screens.ChooseRelationContent
 import com.vanshavali.app.ui.screens.FamilyNavigator
@@ -206,7 +219,13 @@ class ScreensTest {
                 Surface(Modifier.fillMaxSize()) {
                     if (step.value == 0) {
                         QrContent(
-                            person = p, state = QrState.Ready("https://vanshavali-3dc0a.web.app/?join=ABCD2345&p=${p.id}", "ABCD2345"),
+                            person = p,
+                            state = QrState.Ready(
+                                link = "https://vanshavali-3dc0a.web.app/?f=AbCdEfGhIjKlMnOp&p=${p.id}&g=m&n=Suresh%20Sharma&c=ABCD2345",
+                                shareLink = "https://vanshavali-3dc0a.web.app/?f=AbCdEfGhIjKlMnOp&p=${p.id}&g=m&n=Suresh%20Sharma",
+                                expiresAt = System.currentTimeMillis() + 600_000L,
+                            ),
+                            minutesLeft = 10,
                             onShare = {}, onScan = {}, onRetry = {}, onMembers = {},
                         )
                     } else {
@@ -220,5 +239,128 @@ class ScreensTest {
         snap("16-who-is-suresh")
         compose.onNodeWithText("My father").performClick()
         snap("17-who-is-suresh-father")
+    }
+
+    /** Someone far away opens a WhatsApp invite: they can only ask, and wait to be accepted. */
+    @Test
+    fun askToJoin() {
+        // From the link they know only the name: they see nothing else of the family.
+        val suresh = Person(id = ExampleFamilies.SURESH, givenName = "Suresh Sharma", gender = Gender.MALE)
+        val sent = mutableStateOf(false)
+        compose.setContent {
+            VanshavaliTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    if (!sent.value) {
+                        ChooseRelationContent(
+                            qrPerson = suresh, familyName = "", needMyName = true, asking = true,
+                            onChoose = { _, _, _, _ -> sent.value = true }, onJustLook = {},
+                        )
+                    } else {
+                        RequestSentContent(personName = "Suresh Sharma", onOk = {})
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("My brother").performClick()
+        compose.onNodeWithText("Name").performTextInput("Ramesh")
+        compose.onNodeWithText("Male").performClick()
+        snap("18-ask-to-join")
+        assertTrue(compose.onAllNodesWithText("Another relative: just open the family").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Ask to join").performClick()
+        compose.onNodeWithText("Request sent").assertIsDisplayed()
+        snap("19-request-sent")
+    }
+
+    /** The family sees who is asking, and what they say they are, and accepts or declines. */
+    @Test
+    fun joinRequests() {
+        val answered = mutableListOf<String>()
+        val requests = listOf(
+            JoinRequest("u1", "Rohan", "Gupta", Gender.MALE, RelationKind.SISTER, ExampleFamilies.RIYA, "Riya Gupta"),
+            JoinRequest("u2", "Kiran", "Sharma", Gender.FEMALE, RelationKind.SPOUSE, ExampleFamilies.ROHIT, "Rohit Sharma"),
+            JoinRequest("u3", "Suresh", "Sharma", Gender.MALE, null, ExampleFamilies.SURESH, "Suresh Sharma"),
+        )
+        compose.setContent {
+            VanshavaliTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        requests.forEach { r -> JoinRequestCard(r, onAccept = { answered += "yes ${r.name}" }, onDecline = { answered += "no ${r.name}" }) }
+                        WaitingCard(onCancel = {})
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Brother of Riya Gupta").assertIsDisplayed()
+        compose.onNodeWithText("Wife of Rohit Sharma").assertIsDisplayed()
+        compose.onNodeWithText("Says they are Suresh Sharma").assertIsDisplayed()
+        snap("20-join-requests")
+        compose.onAllNodesWithText("Accept")[0].performClick()
+        compose.onAllNodesWithText("Decline")[1].performClick()
+        assertEquals(listOf("yes Rohan", "no Kiran"), answered)
+    }
+
+    /** The example family's news: wishes, photos of good news, who joined, reactions, comments. */
+    @Test
+    fun familyNews() {
+        val store = ExampleFeed.create(compose.activity)
+        val screen = mutableStateOf("feed")
+        compose.setContent {
+            VanshavaliTheme {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    val posts by store.posts.collectAsState(null)
+                    when (screen.value) {
+                        "feed" -> FeedContent(
+                            posts = posts, available = true, graph = g, relations = relations, myUid = store.myUid,
+                            photoOf = { null }, onCompose = { screen.value = "compose" },
+                            onReact = { post, emoji -> runBlocking { store.react(post.id, if (post.reactions[store.myUid] == emoji) null else emoji) } },
+                            onComments = { screen.value = it.id },
+                            onWish = { post -> runBlocking { store.react(post.id, "🎉"); store.comment(post.id, "Amit Sharma", "Happy birthday Dadi! 🎂") } },
+                            onWhatsApp = { _, _ -> }, onOpenPerson = {}, onDelete = {}, onShowQr = {},
+                        )
+                        "compose" -> ComposeContent(
+                            text = "Rohit got into IIT! 🎉", onText = {}, photo = null, hasPhoto = false, posting = false,
+                            onPickPhoto = {}, onRemovePhoto = {}, onPost = {},
+                        )
+                        "none" -> FeedContent(
+                            posts = emptyList(), available = false, graph = g, relations = relations, myUid = "", photoOf = { null },
+                            onCompose = {}, onReact = { _, _ -> }, onComments = {}, onWish = {}, onWhatsApp = { _, _ -> },
+                            onOpenPerson = {}, onDelete = {}, onShowQr = {},
+                        )
+                        else -> {
+                            val post = posts?.firstOrNull { it.id == screen.value }
+                            val comments by store.comments(screen.value).collectAsState(emptyList())
+                            if (post != null) CommentsContent(
+                                post = post, comments = comments, graph = g, relations = relations, myUid = store.myUid,
+                                photoOf = { null }, onReact = {}, onWish = {}, onWhatsApp = {}, onOpenPerson = {},
+                                onDeletePost = {}, onSend = { text -> runBlocking { store.comment(post.id, "Amit Sharma", text) } },
+                                onDeleteComment = {},
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Happy birthday, Kamla Sharma!").assertIsDisplayed()
+        snap("30-news")
+        // One tap wishes Dadi: the button changes and the wish is added.
+        compose.onNodeWithText("🎂 Wish happy birthday").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Wished ✓").assertIsDisplayed()
+        compose.onNodeWithText("4 comments").assertIsDisplayed()
+        snap("31-news-wished")
+        // A heart on Aarav's first steps.
+        compose.onNodeWithText("Aarav took his first steps today! 👣").performScrollTo()
+        snap("32-news-more")
+        compose.onNodeWithText("4 comments").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Happy birthday Dadi! 🎂").assertIsDisplayed()
+        compose.onNodeWithText("Write a comment…").performTextInput("Bahut badhai 🙏")
+        compose.onNodeWithContentDescription("Send").performClick()
+        compose.waitForIdle()
+        snap("33-news-comments")
+        screen.value = "compose"
+        snap("34-news-write")
+        screen.value = "none"
+        snap("35-news-not-shared")
     }
 }

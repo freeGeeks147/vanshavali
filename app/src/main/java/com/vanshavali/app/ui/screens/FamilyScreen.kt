@@ -98,6 +98,9 @@ import com.vanshavali.core.graph.closeFamily
 import com.vanshavali.core.kinship.Relationship
 import com.vanshavali.core.model.Gender
 import com.vanshavali.core.model.Person
+import com.vanshavali.app.ui.components.JoinRequestCard
+import com.vanshavali.app.ui.components.WaitingCard
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -114,8 +117,16 @@ fun FamilyScreen(
     onUpcoming: () -> Unit,
     onBackup: () -> Unit,
     onMembers: () -> Unit,
+    bottomBar: @Composable () -> Unit = {},
 ) {
     val graph by vm.graph.collectAsStateWithLifecycle()
+    val requests by vm.requests.collectAsStateWithLifecycle()
+    val waiting by vm.waitingForApproval.collectAsStateWithLifecycle()
+    // Each time the app is opened: has a family we asked to join answered?
+    LifecycleResumeEffect(vm) {
+        vm.checkMyRequests()
+        onPauseOrDispose { }
+    }
     val centerId by vm.center.collectAsStateWithLifecycle()
     val meId by vm.me.collectAsStateWithLifecycle()
     val relations by vm.relationsToMe.collectAsStateWithLifecycle()
@@ -139,13 +150,16 @@ fun FamilyScreen(
     }
     if (g.isEmpty()) {
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
-            WelcomeContent(
-                modifier = Modifier.padding(padding),
-                onStart = vm::startWithMe,
-                onScan = onScan,
-                onExample = vm::startExample,
-                onRestore = onBackup,
-            )
+            Column(Modifier.padding(padding)) {
+                if (waiting) WaitingCard(onCancel = vm::cancelMyRequests, modifier = Modifier.padding(16.dp))
+                WelcomeContent(
+                    modifier = Modifier.weight(1f),
+                    onStart = vm::startWithMe,
+                    onScan = onScan,
+                    onExample = vm::startExample,
+                    onRestore = onBackup,
+                )
+            }
         }
         return
     }
@@ -178,6 +192,7 @@ fun FamilyScreen(
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = bottomBar,
     ) { padding ->
         val close = centerId?.let { g.closeFamily(it) }
         if (close == null) {
@@ -195,6 +210,10 @@ fun FamilyScreen(
         }
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(scroll)) {
             if (example) ExampleBanner(onExit = vm::exitExample)
+            requests.forEach { r ->
+                JoinRequestCard(r, onAccept = { vm.accept(r) }, onDecline = { vm.decline(r) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            }
+            if (waiting) WaitingCard(onCancel = vm::cancelMyRequests, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             val soon = upcoming.filter { ChronoUnit.DAYS.between(today, it.date) <= 7 }
             if (soon.isNotEmpty()) UpcomingBanner(soon.take(2), g, today, onClick = onUpcoming)
             if (meId == null && !example) WhoAreYouCard(close.person, onYes = { vm.setMe(close.person.id) })

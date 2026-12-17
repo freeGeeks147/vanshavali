@@ -8,6 +8,10 @@ import com.vanshavali.app.data.FamilyDatabase
 import com.vanshavali.app.data.FamilyStore
 import com.vanshavali.app.data.MemoryFamilyStore
 import com.vanshavali.app.data.RoomFamilyStore
+import com.vanshavali.app.feed.ExampleFeed
+import com.vanshavali.app.feed.FeedStore
+import com.vanshavali.app.feed.FirestoreFeedStore
+import com.vanshavali.app.feed.MemoryFeedStore
 import com.vanshavali.core.sample.ExampleFamilies
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -53,8 +57,13 @@ open class VanshavaliApp : Application() {
     val exampleMode = MutableStateFlow(false)
     private var exampleStore = MemoryFamilyStore(ExampleFamilies.graph)
 
+    private var exampleFeed: MemoryFeedStore? = null
+
     fun setExampleMode(on: Boolean) {
-        if (on) exampleStore = MemoryFamilyStore(ExampleFamilies.graph)
+        if (on) {
+            exampleStore = MemoryFamilyStore(ExampleFamilies.graph)
+            exampleFeed = ExampleFeed.create(this)
+        }
         exampleMode.value = on
     }
 
@@ -76,6 +85,23 @@ open class VanshavaliApp : Application() {
             .map { (example, uid, familyId) -> storeFor(example, uid, familyId) }
             .stateIn(appScope, SharingStarted.Eagerly, storeFor(exampleMode.value, cloud.user.value?.uid, cloud.activeFamilyId.value))
     }
+
+    /** The news of the family being shown; null for a tree kept only on this phone. */
+    val activeFeed: StateFlow<FeedStore?> by lazy {
+        combine(exampleMode, cloud.user, cloud.activeFamilyId) { example, user, familyId -> Triple(example, user?.uid, familyId) }
+            .distinctUntilChanged()
+            .map { (example, uid, familyId) -> feedFor(example, uid, familyId) }
+            .stateIn(appScope, SharingStarted.Eagerly, feedFor(exampleMode.value, cloud.user.value?.uid, cloud.activeFamilyId.value))
+    }
+
+    private fun feedFor(example: Boolean, uid: String?, familyId: String?): FeedStore? = when {
+        example -> exampleFeed ?: ExampleFeed.create(this).also { exampleFeed = it }
+        uid != null && familyId != null -> FirestoreFeedStore(familyId, uid)
+        else -> null
+    }
+
+    /** The news of [familyId], which this user belongs to. */
+    fun feedOf(familyId: String): FeedStore? = cloud.user.value?.uid?.let { FirestoreFeedStore(familyId, it) }
 
     companion object {
         const val KEY_ME = "me_phone_tree"

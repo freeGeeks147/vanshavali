@@ -13,6 +13,7 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
@@ -20,6 +21,8 @@ import android.content.SharedPreferences
 import com.vanshavali.app.data.RoomFamilyStore
 import com.vanshavali.core.edit.FamilyEditor
 import com.vanshavali.core.graph.FamilyGraph
+import com.vanshavali.core.graph.RelationKind
+import com.vanshavali.core.model.Gender
 import com.vanshavali.core.io.FamilyBackup
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -54,7 +57,43 @@ enum class Role {
 }
 
 data class FamilySummary(val id: String, val name: String, val role: Role)
-data class Member(val uid: String, val name: String, val role: Role, val personId: Long? = null)
+/** [how]: "qr" (scanned a QR code in person), "request" (asked and was accepted), or null. */
+data class Member(
+    val uid: String,
+    val name: String,
+    val role: Role,
+    val personId: Long? = null,
+    val how: String? = null,
+    val addedByName: String? = null,
+)
+
+/**
+ * Someone asking to join a family. They say who [personId] is to them: [relation] is what that
+ * person is to the one asking (FATHER: "Suresh is my father"); null means "I am Suresh".
+ */
+data class JoinRequest(
+    val uid: String,
+    val name: String,
+    val surname: String,
+    val gender: Gender,
+    val relation: RelationKind?,
+    val personId: Long,
+    val personName: String,
+    val status: String = STATUS_PENDING,
+    val decidedByName: String? = null,
+) {
+    val displayName: String get() = listOf(name, surname).filter { it.isNotBlank() }.joinToString(" ")
+
+    companion object {
+        const val STATUS_PENDING = "pending"
+        const val STATUS_ACCEPTED = "accepted"
+        const val STATUS_DECLINED = "declined"
+        const val ME = "ME"
+    }
+}
+
+/** A join code shown in a QR code: it works until [expiresAt] (milliseconds). */
+data class QrCode(val code: String, val expiresAt: Long)
 data class Profile(val name: String?, val familyIds: List<String>)
 
 sealed interface JoinResult {
@@ -69,10 +108,15 @@ sealed interface JoinResult {
  *  users/{uid}                          name, familyIds
  *  families/{familyId}                  name, ownerUid, createdAt
  *  families/{familyId}/members/{uid}    role (owner | editor | viewer), name, invite, joinedAt,
- *                                       personId (who they are in the tree)
+ *                                       personId (who they are in the tree), how (qr | request),
+ *                                       addedBy, addedByName
+ *  families/{familyId}/requests/{uid}   someone asking to join: name, surname, gender, relation,
+ *                                       personId, personName, status (pending | accepted | declined)
+ *  families/{familyId}/feed/{postId}    family news (see FirestoreFeedStore)
  *  families/{familyId}/persons/{id}     one family member of the tree
  *  families/{familyId}/marriages/{id}
- *  invites/{code}                       familyId, role, createdBy, createdAt, expiresAt
+ *  invites/{code}                       familyId, role, createdBy, createdAt, expiresAt: a QR code
+ *                                       shown face to face, which works for 10 minutes only
  *  phoneInvites/{phone}_{familyId}      familyId, familyName, personId, personName, role, invitedBy:
  *                                       written when an editor adds someone's mobile number; that
  *                                       person joins automatically when they sign in with it
@@ -214,7 +258,7 @@ class CloudManager(context: Context, scope: CoroutineScope, enabled: Boolean = t
             .collect { (uid, familyId, size) ->
                 when {
                     uid == null -> ensureSignedIn()
-                    familyId != null -> runCatching { joinCode(familyId) }
+                    familyId != null -> Unit
                     else -> runCatching { openOrCreateFamily(uid, phoneStore, settings, size) }
                 }
             }
@@ -236,21 +280,7 @@ class CloudManager(context: Context, scope: CoroutineScope, enabled: Boolean = t
         val (changes, newIds) = FamilyEditor(FamilyGraph.EMPTY).importWithIds(FamilyBackup(persons = phone.people, marriages = phone.marriages))
         FirestoreFamilyStore(familyId, uid, kotlinx.coroutines.MainScope(), onError = {}, myPhone = myPhone).apply(changes)
         newIds[me.id]?.let { setMyPersonId(familyId, it) }
-        runCatching { joinCode(familyId) }
         selectFamily(familyId)
-    }
-
-    /**
-     * The family's permanent join code, shown in everyone's QR code. Made by the owner the
-     * first time it is needed; null if it doesn't exist yet and this user isn't the owner.
-     */
-    suspend fun joinCode(familyId: String): String? {
-        val family = db.collection("families").document(familyId).get().await()
-        family.getString("joinCode")?.let { return it }
-        if (family.getString("ownerUid") != auth.currentUser?.uid) return null
-        val code = createInvite(familyId, Role.EDITOR, days = 365L * 100)
-        family.reference.update("joinCode", code).await()
-        return code
     }
 
     /** The whole tree of [familyId], read from the server (for a family just joined). */
@@ -371,40 +401,143 @@ class CloudManager(context: Context, scope: CoroutineScope, enabled: Boolean = t
         return family.id
     }
 
-    /** Joins a family with an invite code. Needs internet. */
+    /**
+     * Joins a family with a QR code's join code. Needs internet. Whether the code is still fresh
+     * is decided by the server's clock (see firestore.rules): a refusal means it has run out.
+     */
     suspend fun joinFamily(rawCode: String): JoinResult {
         val uid = uid()
         val code = normalizeCode(rawCode)
         if (code.length != CODE_LENGTH) return JoinResult.NotFound
-        val invite = db.collection("invites").document(code).get().await()
+        val invite = db.collection("invites").document(code).get(Source.SERVER).await()
         if (!invite.exists()) return JoinResult.NotFound
         val familyId = invite.getString("familyId") ?: return JoinResult.NotFound
         val role = invite.getString("role") ?: return JoinResult.NotFound
-        val expires = invite.getTimestamp("expiresAt")
-        if (expires == null || expires.toDate().before(Date())) return JoinResult.Expired
-        if (families.value.any { it.id == familyId }) return JoinResult.Joined(familyId)
-        db.batch()
-            .set(
-                db.collection("families").document(familyId).collection("members").document(uid),
-                mapOf("role" to role, "name" to (profile.value?.name ?: ""), "invite" to code, "joinedAt" to FieldValue.serverTimestamp()),
-            )
-            .set(db.collection("users").document(uid), mapOf("familyIds" to FieldValue.arrayUnion(familyId)), SetOptions.merge())
-            .commit().await()
+        if (isMember(familyId)) return JoinResult.Joined(familyId)
+        try {
+            db.batch()
+                .set(
+                    db.collection("families").document(familyId).collection("members").document(uid),
+                    mapOf(
+                        "role" to role, "name" to (profile.value?.name ?: ""), "invite" to code,
+                        "joinedAt" to FieldValue.serverTimestamp(), "how" to "qr", "addedBy" to invite.getString("createdBy"),
+                    ),
+                )
+                .set(db.collection("users").document(uid), mapOf("familyIds" to FieldValue.arrayUnion(familyId)), SetOptions.merge())
+                .commit().await()
+        } catch (e: FirebaseFirestoreException) {
+            if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) return JoinResult.Expired
+            throw e
+        }
         return JoinResult.Joined(familyId)
     }
 
-    /** Creates an invite code valid for [days] days. Only the family's owner can. */
-    suspend fun createInvite(familyId: String, role: Role, days: Long = INVITE_DAYS): String {
-        require(role != Role.OWNER)
+    /**
+     * A new join code for a QR code shown face to face. It works for [QR_MINUTES] minutes, so a
+     * photo of the QR code forwarded later lets nobody in: they can only ask to join.
+     */
+    suspend fun createQrCode(familyId: String): QrCode {
         val code = (1..CODE_LENGTH).map { CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)] }.joinToString("")
-        val expires = Timestamp(Date(System.currentTimeMillis() + TimeUnit.DAYS.toMillis(days)))
+        val expires = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(QR_MINUTES)
         db.collection("invites").document(code).set(
             mapOf(
-                "familyId" to familyId, "role" to role.key, "createdBy" to uid(),
-                "createdAt" to FieldValue.serverTimestamp(), "expiresAt" to expires,
+                "familyId" to familyId, "role" to Role.EDITOR.key, "createdBy" to uid(),
+                "createdAt" to FieldValue.serverTimestamp(), "expiresAt" to Timestamp(Date(expires)),
             ),
         ).await()
-        return code
+        return QrCode(code, expires)
+    }
+
+    /** True when this user is a member of [familyId] (read from the server). */
+    suspend fun isMember(familyId: String): Boolean =
+        db.collection("families").document(familyId).collection("members").document(uid()).get(Source.SERVER).await().exists()
+
+    // ---- Asking to join ----
+
+    private fun requestsOf(familyId: String) = db.collection("families").document(familyId).collection("requests")
+
+    /** People waiting for someone in [familyId] to accept them, oldest first. Only editors can see them. */
+    fun requests(familyId: String): Flow<List<JoinRequest>> = callbackFlow {
+        val registration = requestsOf(familyId)
+            .whereEqualTo("status", JoinRequest.STATUS_PENDING)
+            .addSnapshotListener { snapshot, _ ->
+                trySend(snapshot?.documents.orEmpty().mapNotNull { it.toRequest() }.sortedBy { it.name })
+            }
+        awaitClose { registration.remove() }
+    }
+
+    /** Asks to join [familyId]. The family sees nothing of this user's tree until they accept. */
+    suspend fun sendRequest(familyId: String, request: JoinRequest) {
+        val uid = uid()
+        val doc = requestsOf(familyId).document(uid)
+        // An earlier request (declined, or with a mistake in it) is replaced.
+        runCatching { doc.delete().await() }
+        doc.set(
+            mapOf(
+                "name" to request.name.trim().take(100),
+                "surname" to request.surname.trim().take(100),
+                "gender" to request.gender.name,
+                "relation" to (request.relation?.name ?: JoinRequest.ME),
+                "personId" to request.personId,
+                "personName" to request.personName.take(200),
+                "status" to JoinRequest.STATUS_PENDING,
+                "createdAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+        prefs.edit().putStringSet(KEY_REQUESTS, pendingRequests() + familyId).apply()
+    }
+
+    /** Families this user has asked to join and not heard back from yet. */
+    fun pendingRequests(): Set<String> = prefs.getStringSet(KEY_REQUESTS, emptySet()).orEmpty().toSet()
+
+    fun forgetRequest(familyId: String) {
+        prefs.edit().putStringSet(KEY_REQUESTS, pendingRequests() - familyId).apply()
+    }
+
+    /** This user's own request to [familyId] as it stands now, or null if there is none. */
+    suspend fun myRequest(familyId: String): JoinRequest? =
+        requestsOf(familyId).document(uid()).get(Source.SERVER).await().takeIf { it.exists() }?.toRequest()
+
+    /** Withdraws this user's request. */
+    suspend fun cancelRequest(familyId: String) {
+        runCatching { requestsOf(familyId).document(uid()).delete().await() }
+        forgetRequest(familyId)
+    }
+
+    /** Lets [request]'s sender in: they become an editor and see the family. */
+    suspend fun acceptRequest(familyId: String, request: JoinRequest, myName: String) {
+        val members = db.collection("families").document(familyId).collection("members")
+        db.batch()
+            .set(
+                members.document(request.uid),
+                mapOf(
+                    "role" to Role.EDITOR.key, "name" to request.displayName, "joinedAt" to FieldValue.serverTimestamp(),
+                    "how" to "request", "addedBy" to uid(), "addedByName" to myName.take(100),
+                ),
+            )
+            .update(
+                requestsOf(familyId).document(request.uid),
+                mapOf(
+                    "status" to JoinRequest.STATUS_ACCEPTED, "decidedBy" to uid(), "decidedByName" to myName.take(100),
+                    "decidedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            .commit().await()
+    }
+
+    suspend fun declineRequest(familyId: String, request: JoinRequest, myName: String) {
+        requestsOf(familyId).document(request.uid).update(
+            mapOf(
+                "status" to JoinRequest.STATUS_DECLINED, "decidedBy" to uid(), "decidedByName" to myName.take(100),
+                "decidedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+    }
+
+    /** After being accepted: lists the family among this user's own families. */
+    suspend fun rememberFamily(familyId: String) {
+        db.collection("users").document(uid())
+            .set(mapOf("familyIds" to FieldValue.arrayUnion(familyId)), SetOptions.merge()).await()
     }
 
     suspend fun setRole(familyId: String, memberUid: String, role: Role) {
@@ -426,7 +559,27 @@ class CloudManager(context: Context, scope: CoroutineScope, enabled: Boolean = t
     }
 
     private fun DocumentSnapshot.toMember(): Member? =
-        Role.from(getString("role"))?.let { Member(id, getString("name").orEmpty(), it, getLong("personId")) }
+        Role.from(getString("role"))?.let {
+            Member(id, getString("name").orEmpty(), it, getLong("personId"), getString("how"), getString("addedByName"))
+        }
+
+    private fun DocumentSnapshot.toRequest(): JoinRequest? {
+        val personId = getLong("personId") ?: return null
+        val relationKey = getString("relation") ?: return null
+        val relation = if (relationKey == JoinRequest.ME) null
+        else RelationKind.entries.firstOrNull { it.name == relationKey } ?: return null
+        return JoinRequest(
+            uid = id,
+            name = getString("name").orEmpty(),
+            surname = getString("surname").orEmpty(),
+            gender = runCatching { Gender.valueOf(getString("gender") ?: "") }.getOrDefault(Gender.UNKNOWN),
+            relation = relation,
+            personId = personId,
+            personName = getString("personName").orEmpty(),
+            status = getString("status") ?: JoinRequest.STATUS_PENDING,
+            decidedByName = getString("decidedByName"),
+        )
+    }
 
     private fun documentFlow(ref: DocumentReference): Flow<DocumentSnapshot?> = callbackFlow {
         val registration = ref.addSnapshotListener { snapshot, error ->
@@ -437,8 +590,10 @@ class CloudManager(context: Context, scope: CoroutineScope, enabled: Boolean = t
 
     companion object {
         private const val KEY_ACTIVE = "active_family"
+        private const val KEY_REQUESTS = "pending_requests"
         const val CODE_LENGTH = 8
-        const val INVITE_DAYS = 7L
+        /** How long a QR code shown face to face lets someone straight in. */
+        const val QR_MINUTES = 10L
         /** No 0/O or 1/I/L, so codes can be read out over the phone. */
         private const val CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
         private val random = SecureRandom()

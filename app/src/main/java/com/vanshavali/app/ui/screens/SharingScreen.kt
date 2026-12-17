@@ -258,7 +258,15 @@ private fun MemberRow(member: Member, isMe: Boolean, iAmOwner: Boolean, vm: Shar
     val name = member.name.ifBlank { stringResource(R.string.unnamed_member) }
     ListItem(
         headlineContent = { Text(if (isMe) stringResource(R.string.you_marker, name) else name) },
-        supportingContent = { Text(roleLabel(member.role)) },
+        supportingContent = {
+            val how = when {
+                member.how == "request" && member.addedByName != null -> stringResource(R.string.joined_accepted_by, member.addedByName)
+                member.how == "request" -> stringResource(R.string.joined_by_request)
+                member.how == "qr" -> stringResource(R.string.joined_by_qr)
+                else -> null
+            }
+            Text(listOfNotNull(roleLabel(member.role), how).joinToString("\n"))
+        },
         trailingContent = if (iAmOwner && !isMe) {
             {
                 Box {
@@ -276,41 +284,6 @@ private fun MemberRow(member: Member, isMe: Boolean, iAmOwner: Boolean, vm: Shar
             }
         } else null,
     )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun InviteSection(vm: SharingViewModel, familyName: String) {
-    val context = LocalContext.current
-    val invite by vm.lastInvite.collectAsStateWithLifecycle()
-    var role by rememberSaveable { mutableStateOf(Role.EDITOR) }
-
-    SectionTitle(stringResource(R.string.invite_title), Modifier.padding(0.dp))
-    Text(stringResource(R.string.invite_explain), style = MaterialTheme.typography.bodyMedium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(role == Role.EDITOR, { role = Role.EDITOR }, { Text(stringResource(R.string.can_edit)) })
-        FilterChip(role == Role.VIEWER, { role = Role.VIEWER }, { Text(stringResource(R.string.can_only_view)) })
-    }
-    Button(onClick = { vm.invite(role) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.create_invite)) }
-
-    val current = invite
-    if (current != null) {
-        val (code, codeRole) = current
-        val shareText = stringResource(R.string.invite_message, familyName, code, CloudManager.INVITE_DAYS)
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-            Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(roleLabel(codeRole), style = MaterialTheme.typography.labelLarge)
-                Text(code.chunked(4).joinToString(" "), fontFamily = FontFamily.Monospace, fontSize = 32.sp)
-                Text(stringResource(R.string.invite_valid_days, CloudManager.INVITE_DAYS), style = MaterialTheme.typography.bodySmall)
-                Row(Modifier.padding(top = 8.dp)) {
-                    Button(onClick = {
-                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText)
-                        context.startActivity(Intent.createChooser(send, null))
-                    }) { Text(stringResource(R.string.share_invite)) }
-                }
-            }
-        }
-    }
 }
 
 @Composable
