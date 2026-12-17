@@ -1,0 +1,14 @@
+{
+  "name": "vanshavali-rules-test",
+  "private": true,
+  "description": "Checks firestore.rules against the Firestore emulator: who can see and change a family.",
+  "type": "module",
+  "scripts": {
+    "test": "cp ../../firestore.rules . && firebase emulators:exec --only firestore --project demo-vanshavali \"node test.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "firebase": "^10.14.1",
+    "firebase-tools": "^13.35.1"
+  }
+}

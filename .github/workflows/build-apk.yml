@@ -36,6 +36,12 @@ jobs:
       - name: Run core unit tests
         run: ./gradlew :core:test --stacktrace
 
+      - name: Security rules tests (who can see and change a family)
+        working-directory: tools/rules-test
+        run: |
+          npm install --no-audit --no-fund --silent
+          npm test
+
       - name: Build debug APK
         env:
           VANSHAVALI_KEYSTORE_PASSWORD: ${{ secrets.VANSHAVALI_KEYSTORE_PASSWORD }}
