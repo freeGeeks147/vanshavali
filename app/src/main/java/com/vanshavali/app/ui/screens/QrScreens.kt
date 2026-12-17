@@ -127,7 +127,7 @@ fun QrScreen(
             minutesLeft = minutesLeft,
             onShare = { shareText?.let { Share.whatsApp(context, null, it) } },
             onScan = onScan,
-            onRetry = { joinVm.loadQr(personId) },
+            onRetry = { joinVm.loadQr(person) },
             onMembers = onMembers,
         )
     }

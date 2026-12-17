@@ -77,7 +77,9 @@ class Joiner(private val app: VanshavaliApp) {
         val joined = mutableListOf<String>()
         val declined = mutableListOf<String>()
         for (familyId in cloud.pendingRequests()) {
-            val request = runCatching { cloud.myRequest(familyId) }.getOrElse { continue }
+            val asked = runCatching { cloud.myRequest(familyId) }
+            if (asked.isFailure) continue
+            val request = asked.getOrNull()
             when (request?.status) {
                 null -> cloud.forgetRequest(familyId)
                 JoinRequest.STATUS_DECLINED -> {
