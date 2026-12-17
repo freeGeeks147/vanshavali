@@ -451,4 +451,6 @@
     <string name="example_comment_remember">Papa, we miss you every day 🙏</string>
     <string name="example_comment_diwali1">We will come with the children!</string>
     <string name="example_comment_diwali2">Pakka! 🙏</string>
+    <string name="one_comment">1 comment</string>
+    <string name="just_now">Just now</string>
 </resources>

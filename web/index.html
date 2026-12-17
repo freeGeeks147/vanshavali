@@ -20,6 +20,10 @@
   .card { background: var(--soft); border-radius: 1rem; padding: 1rem 1.25rem; margin: 1.25rem 0; }
   .card h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
   .en { color: var(--muted); font-size: .95rem; }
+  .invite { display: none; border: 2px solid var(--accent); }
+  .invite.show { display: block; }
+  .open { display: block; text-align: center; background: var(--accent); color: Canvas; text-decoration: none;
+          font-weight: 600; padding: .85rem; border-radius: 999px; margin: .75rem 0 .25rem; }
 </style>
 </head>
 <body>
@@ -28,7 +32,15 @@
   <p class="tag">पूरे परिवार का वंश वृक्ष, जन्मदिन, सालगिरह और पुण्यतिथि एक जगह।<br>
      <span class="en">Your family's tree, birthdays, anniversaries and punyatithi in one place.</span></p>
 
-  <a class="download" href="https://github.com/freeGeeks147/vanshavali/releases/latest/download/vanshavali.apk">ऐप डाउनलोड करें · Download the app</a>
+  <div class="card invite" id="invite">
+    <h2>आपको परिवार से जुड़ने का निमंत्रण मिला है · You are invited to join a family</h2>
+    <p id="who"></p>
+    <a class="open" id="open" href="#">Vanshavali में खोलें · Open in Vanshavali</a>
+    <p class="en">ऐप नहीं है? पहले नीचे से इंस्टॉल करें, फिर यही लिंक दोबारा खोलें।<br>
+       No app yet? Install it below first, then open this same link again.</p>
+  </div>
+
+  <a class="download" href="/vanshavali.apk">ऐप डाउनलोड करें · Download the app</a>
   <p class="small">Android 8 या नया फ़ोन · Android 8 or newer</p>
 
   <div class="card">
@@ -44,9 +56,23 @@
 
   <div class="card">
     <h2>फिर · Then</h2>
-    <p>ऐप खोलें और <b>"मोबाइल नंबर से साइन इन करें"</b> दबाएँ। जिस नंबर पर आपको संदेश आया, वही डालें। आप अपने-आप अपने परिवार से जुड़ जाएँगे।</p>
-    <p class="en">Open the app and tap <b>"Sign in with mobile number"</b>. Use the number the invitation was sent to, and you will join your family automatically.</p>
+    <p>रिश्तेदार पास हों तो ऐप में <b>"रिश्तेदार का QR कोड स्कैन करें"</b> दबाकर उनका QR कोड स्कैन करें, आप तुरंत जुड़ जाएँगे।
+       दूर हों तो उनका भेजा लिंक खोलें और बताएँ कि वे आपके क्या लगते हैं; परिवार का कोई सदस्य आपको स्वीकार करेगा।</p>
+    <p class="en">With a relative next to you: tap <b>"Scan a relative's QR code"</b> in the app and scan theirs; you join at once.
+       Far away: open the link they sent and say how you are related; someone in the family accepts you.</p>
+    <p class="en">परिवार का वंश वृक्ष केवल परिवार के सदस्य देख सकते हैं। · Only members of a family can see its tree.</p>
   </div>
 </main>
+<script>
+  // An invitation link (…/?f=…&p=…&n=…) opens the app at the right place.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    if (!q.get('f') && !q.get('c') && !q.get('join')) return;
+    document.getElementById('invite').classList.add('show');
+    var name = q.get('n');
+    if (name) document.getElementById('who').textContent = name + ' के परिवार से · ' + name + "'s family";
+    document.getElementById('open').href = 'vanshavali://join' + location.search;
+  })();
+</script>
 </body>
 </html>

@@ -475,6 +475,8 @@ S = {
  "example_comment_remember": ('Papa, we miss you every day 🙏', 'पापा, आपकी याद हर दिन आती है 🙏'),
  "example_comment_diwali1": ('We will come with the children!', 'हम बच्चों के साथ आएँगे!'),
  "example_comment_diwali2": ('Pakka! 🙏', 'पक्का! 🙏'),
+ "one_comment": ("1 comment", "1 टिप्पणी"),
+ "just_now": ("Just now", "अभी"),
 }
 
 def android_escape(s):

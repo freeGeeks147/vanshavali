@@ -245,7 +245,7 @@ class ScreensTest {
     @Test
     fun askToJoin() {
         // From the link they know only the name: they see nothing else of the family.
-        val suresh = Person(id = ExampleFamilies.SURESH, givenName = "Suresh Sharma", gender = Gender.MALE)
+        val suresh = Person(id = ExampleFamilies.SURESH, givenName = "Suresh", surname = "Sharma", gender = Gender.MALE)
         val sent = mutableStateOf(false)
         compose.setContent {
             VanshavaliTheme {

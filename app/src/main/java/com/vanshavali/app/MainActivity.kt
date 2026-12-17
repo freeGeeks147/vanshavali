@@ -31,5 +31,5 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun linkFrom(intent: Intent?): String? =
-        intent?.data?.toString()?.takeIf { it.contains("join=") || it.startsWith("vanshavali:") }
+        intent?.data?.toString()?.takeIf { it.startsWith("vanshavali:") || it.contains("join=") || it.contains("?f=") || it.contains("&c=") }
 }

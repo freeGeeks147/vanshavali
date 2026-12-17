@@ -119,7 +119,10 @@ class AppFlowTest {
         waitFor("Rohan Gupta wants to join")
         snap("24-app-example-home")
         compose.onNodeWithText("Accept").performScrollTo().performClick()
-        waitFor("In a real family, Rohan Gupta would now see the family and join the tree.")
+        val accepted = "In a real family, Rohan Gupta would now see the family and join the tree."
+        waitFor(accepted)
+        // Let the message go, so it doesn't cover buttons near the bottom.
+        compose.waitUntil(15_000) { compose.onAllNodesWithText(accepted).fetchSemanticsNodes().isEmpty() }
 
         // The family's news, with today's birthday and a one-tap wish.
         compose.onNodeWithText("News").performClick()

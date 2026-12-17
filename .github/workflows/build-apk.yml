@@ -113,4 +113,6 @@ jobs:
       - name: Publish install page and security rules
         if: github.ref == 'refs/heads/main' && vars.FIREBASE_WIF_PROVIDER != ''
         run: |
+          # The install page offers the app itself, so relatives need no GitHub account.
+          cp vanshavali.apk web/vanshavali.apk
           npx --yes firebase-tools@14 deploy --only hosting,firestore:rules --project vanshavali-3dc0a --non-interactive

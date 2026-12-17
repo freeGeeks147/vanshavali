@@ -336,8 +336,11 @@ fun PostCard(
                         Icon(painterResource(R.drawable.ic_chat), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            if (post.commentCount == 0) stringResource(R.string.comment)
-                            else stringResource(R.string.comments_count, post.commentCount),
+                            when (post.commentCount) {
+                                0 -> stringResource(R.string.comment)
+                                1 -> stringResource(R.string.one_comment)
+                                else -> stringResource(R.string.comments_count, post.commentCount)
+                            },
                         )
                     }
                 }
@@ -390,8 +393,12 @@ private fun postSubtitle(post: Post): String? {
     }
 }
 
-private fun timeAgo(at: Long): String =
-    DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE).toString()
+@Composable
+private fun timeAgo(at: Long): String {
+    val now = System.currentTimeMillis()
+    if (now - at < DateUtils.MINUTE_IN_MILLIS) return stringResource(R.string.just_now)
+    return DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE).toString()
+}
 
 @Composable
 private fun ReactionSummary(post: Post) {

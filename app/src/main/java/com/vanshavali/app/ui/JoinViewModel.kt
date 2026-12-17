@@ -137,7 +137,9 @@ class JoinViewModel(app: Application) : AndroidViewModel(app) {
                 pendingFamily = FamilyGraph.EMPTY
                 pendingName = ""
                 asking = true
-                val qrPerson = Person(id = personId, givenName = link.personName.orEmpty(), gender = link.personGender)
+                // Only the name is known from the link: "Suresh Sharma" -> Suresh, Sharma.
+                val names = link.personName.orEmpty().trim().split(Regex("\\s+"), limit = 2)
+                val qrPerson = Person(id = personId, givenName = names.getOrElse(0) { "" }, surname = names.getOrElse(1) { "" }, gender = link.personGender)
                 pendingQrPerson = qrPerson
                 join.value = JoinState.Choose(qrPerson, "", needMyName = myPerson(myId) == null, asking = true)
             } catch (e: Exception) {
