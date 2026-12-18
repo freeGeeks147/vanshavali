@@ -73,7 +73,7 @@ object Biodata {
             s(R.string.rishta_looking_for) to profile.lookingFor,
         ).filter { it.second.isNotBlank() }
         val contact = listOfNotNull(
-            profile.contactName.takeIf { it.isNotBlank() }?.let { s(R.string.rishta_contact) to (it + (profile.contactPhone.takeIf { p -> p.isNotBlank() }?.let { p -> "  ·  " + Phones.pretty(p) } ?: "")) },
+            profile.contactName.takeIf { it.isNotBlank() }?.let { s(R.string.rishta_contact_name) to (it + (profile.contactPhone.takeIf { p -> p.isNotBlank() }?.let { p -> "  ·  " + Phones.pretty(p) } ?: "")) },
         )
         return listOf(
             s(R.string.biodata_personal) to about,

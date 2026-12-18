@@ -292,7 +292,7 @@ fun AddShagunContent(
 
     val recentOccasions = remember(entries) { Shagun.byOccasion(entries).map { it.occasion }.take(4) }
     val history = remember(entries, name, personId) { Shagun.history(entries, name, personId).take(4) }
-    val nameSuggestions = remember(entries, name, personId) { if (personId != null) emptyList() else Shagun.suggestNames(entries, name, 4) }
+    val nameSuggestions = remember(entries, name, personId, history) { if (personId != null || history.isNotEmpty()) emptyList() else Shagun.suggestNames(entries, name, 4) }
     val rupees = amount.filter { it.isDigit() }.take(9).toIntOrNull() ?: 0
     val canSave = name.isNotBlank() && occasion.isNotBlank() && (rupees > 0 || gift.isNotBlank())
 
