@@ -139,6 +139,21 @@ class AppFlowTest {
         compose.onNodeWithText("Family").performClick()
         waitFor("Parents of Amit")
 
+        // Dadi said "I'm fine" this morning, and Amit is one of those told.
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Kamla Sharma is fine today", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        // Two cousins are looking for a match.
+        compose.onNodeWithText("💍 2 people in the family are looking for a match").performScrollTo().performClick()
+        waitFor("Rohit Sharma")
+        snap("37-app-rishte")
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Parents of Amit")
+        // The private shagun register.
+        compose.onNodeWithText("Shagun").performClick()
+        waitFor("Shagun register")
+        snap("36-app-shagun")
+        compose.onNodeWithText("Family").performClick()
+        waitFor("Parents of Amit")
+
         compose.onNodeWithContentDescription("Suresh Sharma").performClick()
         waitFor("Children of Suresh")
         compose.onNodeWithContentDescription("Kamla Sharma").performClick()

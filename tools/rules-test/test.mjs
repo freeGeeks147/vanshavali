@@ -103,6 +103,68 @@ const day = (db, uid) => setDoc(doc(db, `families/${F}/feed/birthday-1-2026-12-1
 await check('first phone makes the birthday post', assertSucceeds(day(vinay, 'vinay')));
 await check('second phone cannot overwrite it', assertFails(day(ravi, 'ravi')));
 
+// --- Daily check-in. Dadi (person 5) uses the app as a viewer.
+await env.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), `families/${F}/members/dadi`), { role: 'viewer', name: 'Dadi', personId: 5 });
+});
+const dadi = as('dadi');
+const care = (db, by, extra = {}) => setDoc(doc(db, `families/${F}/care/5`), { personId: 5, name: 'Kamla', elderUid: 'dadi', deadline: 660, watchers: [by, 'asha'], startedBy: by, startedByName: 'X', lastOk: null, lastHelp: null, createdAt: serverTimestamp(), ...extra });
+await check('viewer cannot start a check-in for someone else', assertFails(care(vinay, 'vinay')));
+await check('check-in only for the member who is that person', assertFails(care(ravi, 'ravi', { elderUid: 'vinay' })));
+await check('check-in cannot start already checked in', assertFails(care(ravi, 'ravi', { lastOk: serverTimestamp() })));
+await check('editor starts a check-in for dadi', assertSucceeds(care(ravi, 'ravi')));
+await check('stranger cannot see check-ins', assertFails(getDoc(doc(mohan, `families/${F}/care/5`))));
+await check('member sees the check-in', assertSucceeds(getDoc(doc(vinay, `families/${F}/care/5`))));
+await check('dadi says I am fine (server time)', assertSucceeds(updateDoc(doc(dadi, `families/${F}/care/5`), { lastOk: serverTimestamp() })));
+await check('dadi cannot fake the time', assertFails(updateDoc(doc(dadi, `families/${F}/care/5`), { lastOk: Timestamp.fromDate(new Date(Date.now() + 864e5)) })));
+await check('nobody else can say dadi is fine', assertFails(updateDoc(doc(ravi, `families/${F}/care/5`), { lastOk: serverTimestamp() })));
+await check('dadi asks for help', assertSucceeds(updateDoc(doc(dadi, `families/${F}/care/5`), { lastHelp: serverTimestamp() })));
+await check('viewer asks to be told', assertSucceeds(updateDoc(doc(vinay, `families/${F}/care/5`), { watchers: ['ravi', 'asha', 'vinay'] })));
+await check('cannot add someone else to be told', assertFails(updateDoc(doc(vinay, `families/${F}/care/5`), { watchers: ['ravi', 'asha', 'vinay', 'kiran'] })));
+await check('cannot remove someone else', assertFails(updateDoc(doc(vinay, `families/${F}/care/5`), { watchers: ['ravi', 'vinay'] })));
+await check('viewer stops being told', assertSucceeds(updateDoc(doc(vinay, `families/${F}/care/5`), { watchers: ['ravi', 'asha'] })));
+await check('viewer cannot change the time', assertFails(updateDoc(doc(vinay, `families/${F}/care/5`), { deadline: 600 })));
+await check('dadi changes her time', assertSucceeds(updateDoc(doc(dadi, `families/${F}/care/5`), { deadline: 600 })));
+await check('time must be sensible', assertFails(updateDoc(doc(dadi, `families/${F}/care/5`), { deadline: 1400 })));
+await check('viewer cannot stop it', assertFails(deleteDoc(doc(vinay, `families/${F}/care/5`))));
+await check('dadi can start her own (viewer)', assertSucceeds(deleteDoc(doc(dadi, `families/${F}/care/5`)).then(() => care(dadi, 'dadi', { watchers: [] }))));
+
+// --- Rishte. Person 7 is looking; Ravi (editor) arranges it.
+const rishta = (db, by, extra = {}) => setDoc(doc(db, `families/${F}/rishta/7`), { personId: 7, managers: [by], education: 'B.Tech', work: '', city: 'Pune', height: '', about: '', lookingFor: '', contactName: 'Ravi', contactPhone: '', hasPhoto: false, startedBy: by, startedByName: 'Ravi', updatedAt: serverTimestamp(), ...extra });
+await check('viewer cannot start a rishta for someone else', assertFails(rishta(vinay, 'vinay')));
+await check('editor starts a rishta', assertSucceeds(rishta(ravi, 'ravi')));
+await check('member sees who is looking', assertSucceeds(getDoc(doc(vinay, `families/${F}/rishta/7`))));
+await check('stranger cannot see rishte', assertFails(getDoc(doc(mohan, `families/${F}/rishta/7`))));
+await check('viewer cannot change the biodata', assertFails(updateDoc(doc(vinay, `families/${F}/rishta/7`), { city: 'Delhi' })));
+await check('manager changes the biodata', assertSucceeds(updateDoc(doc(ravi, `families/${F}/rishta/7`), { city: 'Delhi', updatedAt: serverTimestamp() })));
+await check('nobody can change who manages it', assertFails(updateDoc(doc(asha, `families/${F}/rishta/7`), { managers: ['asha'] })));
+const suggest = (db, uid, id) => setDoc(doc(db, `families/${F}/rishta/7/suggestions/${id}`), { authorUid: uid, authorName: 'V', name: 'Shruti', about: 'MCA', phone: '', howKnown: 'cousin', status: 'NEW', createdAt: serverTimestamp() });
+await check('viewer suggests a match', assertSucceeds(suggest(vinay, 'vinay', 's1')));
+await check("cannot suggest in someone else's name", assertFails(suggest(vinay, 'kiran', 's2')));
+await check('stranger cannot suggest', assertFails(suggest(mohan, 'mohan', 's3')));
+await check('author reads own suggestion', assertSucceeds(getDoc(doc(vinay, `families/${F}/rishta/7/suggestions/s1`))));
+await check('author lists own suggestions', assertSucceeds(getDocs(query(collection(vinay, `families/${F}/rishta/7/suggestions`), where('authorUid', '==', 'vinay')))));
+await check('other relatives cannot read it', assertFails(getDoc(doc(kiran, `families/${F}/rishta/7/suggestions/s1`))));
+await check('other relatives cannot list all', assertFails(getDocs(collection(kiran, `families/${F}/rishta/7/suggestions`))));
+await check('manager lists all suggestions', assertSucceeds(getDocs(collection(ravi, `families/${F}/rishta/7/suggestions`))));
+await check('manager marks interested', assertSucceeds(updateDoc(doc(ravi, `families/${F}/rishta/7/suggestions/s1`), { status: 'INTERESTED' })));
+await check('author cannot mark own suggestion', assertFails(updateDoc(doc(vinay, `families/${F}/rishta/7/suggestions/s1`), { status: 'INTERESTED' })));
+await check('manager adds a photo', assertSucceeds(setDoc(doc(ravi, `families/${F}/rishta/7/photo/main`), { data: Bytes.fromUint8Array(new Uint8Array(1000)), authorUid: 'ravi' })));
+await check('viewer cannot add a photo', assertFails(setDoc(doc(vinay, `families/${F}/rishta/7/photo/main`), { data: Bytes.fromUint8Array(new Uint8Array(10)), authorUid: 'vinay' })));
+await check('stranger cannot see the photo', assertFails(getDoc(doc(mohan, `families/${F}/rishta/7/photo/main`))));
+await check('dadi (viewer) starts her own rishta', assertSucceeds(setDoc(doc(dadi, `families/${F}/rishta/5`), { personId: 5, managers: ['dadi'], hasPhoto: false, startedBy: 'dadi', startedByName: 'D', updatedAt: serverTimestamp() })));
+await check('viewer cannot stop it', assertFails(deleteDoc(doc(vinay, `families/${F}/rishta/7`))));
+await check('manager stops looking', assertSucceeds(deleteDoc(doc(ravi, `families/${F}/rishta/7`))));
+
+// --- Shagun register: private to each user.
+const gift = (db, uid, extra = {}) => setDoc(doc(db, `users/${uid}/shagun/g1`), { way: 'RECEIVED', personName: 'Sharma ji', personId: null, amount: 2100, gift: '', occasion: "Riya's wedding", date: '2025-03-02', createdAt: serverTimestamp(), ...extra });
+await check('user notes a gift', assertSucceeds(gift(ravi, 'ravi')));
+await check('user reads own register', assertSucceeds(getDocs(collection(ravi, 'users/ravi/shagun'))));
+await check("family owner cannot read someone's register", assertFails(getDocs(collection(asha, 'users/ravi/shagun'))));
+await check("cannot write in someone else's register", assertFails(gift(asha, 'ravi')));
+await check('amount must be a whole number', assertFails(gift(ravi, 'ravi', { amount: 'lots' })));
+await check('user deletes a gift', assertSucceeds(deleteDoc(doc(ravi, 'users/ravi/shagun/g1'))));
+
 await env.cleanup();
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

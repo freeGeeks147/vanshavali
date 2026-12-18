@@ -31,6 +31,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.performScrollTo
 import com.vanshavali.app.cloud.JoinRequest
+import com.vanshavali.app.care.Care
+import com.vanshavali.app.care.MemoryCareStore
+import com.vanshavali.app.rishta.Biodata
+import com.vanshavali.app.rishta.SuggestionStatus
+import com.vanshavali.app.ui.components.ElderCheckInCard
+import com.vanshavali.app.ui.components.WatchedCareCard
+import com.vanshavali.app.ui.screens.AddShagunContent
+import com.vanshavali.app.ui.screens.CareContent
+import com.vanshavali.app.ui.screens.RishtaDetailContent
+import com.vanshavali.app.ui.screens.RishtaEditContent
+import com.vanshavali.app.ui.screens.RishtaListContent
+import com.vanshavali.app.ui.screens.ShagunContent
+import com.vanshavali.core.rishta.RishtaEligibility
+import kotlinx.coroutines.flow.first
 import com.vanshavali.app.feed.ExampleFeed
 import com.vanshavali.app.ui.QrState
 import com.vanshavali.app.ui.components.JoinRequestCard
@@ -362,5 +376,130 @@ class ScreensTest {
         snap("34-news-write")
         screen.value = "none"
         snap("35-news-not-shared")
+    }
+
+    private fun show(content: @androidx.compose.runtime.Composable () -> Unit) {
+        compose.setContent {
+            VanshavaliTheme { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() } }
+        }
+    }
+
+    /** The elder's big "I'm fine" button, and what relatives see. */
+    @Test
+    fun dailyCheckIn() {
+        val now = System.currentTimeMillis()
+        val store = MemoryCareStore("u-kamla", listOf(Care(ExampleFamilies.KAMLA, "Kamla Sharma", "u-kamla", 24 * 60, listOf("u-amit"), "u-suresh", "Suresh Sharma")))
+        show {
+            val cares by store.all.collectAsState(emptyList())
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                cares.forEach { care ->
+                    ElderCheckInCard(care, System.currentTimeMillis(), onFine = { runBlocking { store.checkIn(care.personId, false) } }, onHelp = { runBlocking { store.checkIn(care.personId, true) } })
+                }
+                val c = Care(ExampleFamilies.KAMLA, "Kamla Sharma", "u-kamla", 11 * 60, emptyList(), "", "")
+                WatchedCareCard(c.copy(lastOk = now - 1000), now, phone = "+919000000001", onOpen = {})
+                WatchedCareCard(c.copy(deadline = 24 * 60), now, phone = "+919000000001", onOpen = {})
+                WatchedCareCard(c.copy(deadline = 0), now, phone = "+919000000001", onOpen = {})
+                WatchedCareCard(c.copy(lastOk = now - 3_600_000, lastHelp = now - 1000), now, phone = "+919000000001", onOpen = {})
+            }
+        }
+        compose.onNodeWithText("I'm fine 🙏").assertIsDisplayed()
+        compose.onNodeWithText("No word from Kamla Sharma today", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Kamla Sharma asked for help", substring = true).assertIsDisplayed()
+        snap("40-checkin-elder-and-family")
+        compose.onNodeWithText("I'm fine 🙏").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Your family knows you're fine", substring = true).assertIsDisplayed()
+        snap("41-checkin-done")
+    }
+
+    @Test
+    fun checkInSetup() {
+        val kamla = g[ExampleFamilies.KAMLA]!!
+        val elder = com.vanshavali.app.feed.ExampleDaily.members.first { it.personId == ExampleFamilies.KAMLA }
+        val mode = mutableStateOf("no-app")
+        show {
+            when (mode.value) {
+                "no-app" -> CareContent(kamla, care = null, elder = null, members = emptyList(), myUid = "example-me", canEdit = true, available = true, now = System.currentTimeMillis())
+                "start" -> CareContent(kamla, care = null, elder = elder, members = com.vanshavali.app.feed.ExampleDaily.members, myUid = "example-me", canEdit = true, available = true, now = System.currentTimeMillis())
+                else -> {
+                    val care = runBlocking { com.vanshavali.app.feed.ExampleDaily.care().all.first().first() }
+                    CareContent(kamla, care = care, elder = elder, members = com.vanshavali.app.feed.ExampleDaily.members, myUid = "example-me", canEdit = true, available = true, now = System.currentTimeMillis())
+                }
+            }
+        }
+        compose.onNodeWithText("Show Kamla's QR code").assertIsDisplayed()
+        snap("42-checkin-needs-app")
+        mode.value = "start"
+        compose.onNodeWithText("Start daily check-in").assertIsDisplayed()
+        snap("43-checkin-start")
+        mode.value = "on"
+        compose.onNodeWithText("Suresh Sharma, Amit Sharma, Mahesh Sharma, Geeta Agarwal").assertIsDisplayed()
+        snap("44-checkin-on")
+    }
+
+    @Test
+    fun shagunRegister() {
+        val store = com.vanshavali.app.feed.ExampleDaily.shagun(compose.activity)
+        val adding = mutableStateOf(false)
+        show {
+            val entries by store.entries.collectAsState(null)
+            if (adding.value) AddShagunContent(graph = g, entries = entries.orEmpty())
+            else ShagunContent(entries)
+        }
+        compose.onNodeWithText("Received ₹27,001 · Given ₹3,701").assertIsDisplayed()
+        snap("50-shagun-people")
+        compose.onNodeWithText("Sharma ji").performClick()
+        compose.waitForIdle()
+        snap("51-shagun-person-open")
+        compose.onNodeWithText("By function").performClick()
+        compose.onNodeWithText("Amit & Priya's wedding").assertIsDisplayed()
+        snap("52-shagun-functions")
+        adding.value = true
+        compose.onNodeWithText("We gave them").performClick()
+        compose.onNodeWithText("To whom").performTextInput("sharma ji")
+        compose.waitForIdle()
+        compose.onNodeWithText("Before, with", substring = true).assertIsDisplayed()
+        snap("53-shagun-add-with-history")
+    }
+
+    @Test
+    fun rishte() {
+        val store = com.vanshavali.app.feed.ExampleDaily.rishta(compose.activity)
+        val profiles = runBlocking { store.profiles.first() }
+        val rohit = g[ExampleFamilies.ROHIT]!!
+        val rohitProfile = profiles.first { it.personId == ExampleFamilies.ROHIT }
+        val mine = runBlocking { store.suggestions(ExampleFamilies.ROHIT, manager = false).first() }
+        val mode = mutableStateOf("list")
+        show {
+            when (mode.value) {
+                "list" -> RishtaListContent(g, profiles, relations, available = true, year = 2026)
+                "detail" -> RishtaDetailContent(g, rohit, rohitProfile, relations[rohit.id], manager = false, canEdit = false, suggestions = mine, year = 2026)
+                "manager" -> RishtaDetailContent(
+                    g, rohit, rohitProfile, relations[rohit.id], manager = true, canEdit = true, year = 2026,
+                    suggestions = mine + mine.first().copy(id = "x", authorName = "Geeta Agarwal", name = "Pallavi Mishra", about = "CA in Delhi", phone = "+919000000020", howKnown = "Neighbour's daughter", status = SuggestionStatus.INTERESTED),
+                )
+                "edit" -> RishtaEditContent(rohit, RishtaEligibility.OK, existing = null, defaultContact = "Amit Sharma", defaultPhone = "+919000000012", hasPhoto = false)
+                else -> RishtaEditContent(g[ExampleFamilies.ADITI]!!, RishtaEligibility.TOO_YOUNG, existing = null, defaultContact = "", defaultPhone = "", hasPhoto = false)
+            }
+        }
+        compose.onNodeWithText("Rohit Sharma").assertIsDisplayed()
+        snap("60-rishte-list")
+        mode.value = "detail"
+        compose.onNodeWithText("Share biodata on WhatsApp").assertIsDisplayed()
+        compose.onNodeWithText("Shruti Tiwari").performScrollTo()
+        snap("61-rishta-biodata")
+        mode.value = "manager"
+        compose.onNodeWithText("Pallavi Mishra").performScrollTo()
+        snap("62-rishta-suggestions")
+        mode.value = "edit"
+        snap("63-rishta-start")
+        mode.value = "young"
+        compose.onNodeWithText("below the legal age", substring = true).assertIsDisplayed()
+
+        // The biodata picture sent on WhatsApp.
+        val bitmap = Biodata.draw(compose.activity, g, rohit, rohitProfile, photo = null, year = 2026)
+        val dir = File(System.getProperty("screenshots.dir") ?: "build/screenshots").apply { mkdirs() }
+        File(dir, "64-biodata-picture.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue(bitmap.height > 1200)
     }
 }

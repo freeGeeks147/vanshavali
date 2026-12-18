@@ -16,6 +16,11 @@ rules_version = '2';
 //        signed in with that number.
 //  - Someone who is not a member sees nothing of the family, not even names; they can only send
 //    or withdraw their own request.
+//  - Daily check-in: only the elder can say "I'm fine" or ask for help, stamped with the server's
+//    time; each relative can only add or remove themselves from those who are told.
+//  - Rishte (matches): every member sees who is looking; a suggestion is seen only by whoever
+//    wrote it and those arranging the match.
+//  - The shagun register is private to each user: no one else can read it.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -74,6 +79,21 @@ service cloud.firestore {
     // Each user's own profile: their name and the families they belong to.
     match /users/{uid} {
       allow read, write: if signedIn() && request.auth.uid == uid;
+
+      // Their private shagun register (who gave what at which function).
+      match /shagun/{id} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['way', 'personName', 'personId', 'amount', 'gift', 'occasion', 'date', 'createdAt'])
+          && request.resource.data.way in ['RECEIVED', 'GAVE']
+          && request.resource.data.personName is string && request.resource.data.personName.size() > 0
+          && request.resource.data.personName.size() <= 100
+          && request.resource.data.occasion is string && request.resource.data.occasion.size() <= 100
+          && request.resource.data.amount is int && request.resource.data.amount >= 0
+          && request.resource.data.amount <= 100000000
+          && shortText('gift', 200) && request.resource.data.date is string && request.resource.data.date.size() == 10
+          && (request.resource.data.personId == null || request.resource.data.personId is int);
+      }
     }
 
     match /families/{fid} {
@@ -189,6 +209,100 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/families/$(fid)/feed/$(postId)).data.authorUid == request.auth.uid
             && request.resource.data.data is bytes && request.resource.data.data.size() <= 900000;
           allow delete: if isMember(fid) && (resource.data.authorUid == request.auth.uid || isOwner(fid));
+        }
+      }
+
+      // Daily check-in of an elder ({pid} is the elder's person id in the tree).
+      match /care/{pid} {
+        function d() { return request.resource.data; }
+        function changed() { return d().diff(resource.data).affectedKeys(); }
+        function validDeadline() { return d().deadline is int && d().deadline >= 360 && d().deadline <= 1260; }
+        allow read: if isMember(fid);
+        // An editor, or the elder themselves, starts it for an elder who uses the app.
+        allow create: if isMember(fid)
+          && d().keys().hasOnly(['personId', 'name', 'elderUid', 'deadline', 'watchers', 'startedBy',
+                                 'startedByName', 'lastOk', 'lastHelp', 'createdAt'])
+          && d().personId is int && string(d().personId) == pid
+          && d().startedBy == request.auth.uid
+          && (canEdit(fid) || d().elderUid == request.auth.uid)
+          && d().elderUid is string
+          && get(/databases/$(database)/documents/families/$(fid)/members/$(d().elderUid)).data.personId == d().personId
+          && validDeadline()
+          && d().watchers is list && d().watchers.size() <= 50
+          && d().lastOk == null && d().lastHelp == null
+          && shortText('name', 200) && shortText('startedByName', 100);
+        allow update: if isMember(fid) && (
+          // The elder: "I'm fine" or "I need help", at the server's time.
+          (request.auth.uid == resource.data.elderUid
+            && changed().hasOnly(['lastOk', 'lastHelp'])
+            && (!('lastOk' in changed()) || d().lastOk == request.time)
+            && (!('lastHelp' in changed()) || d().lastHelp == request.time))
+          // Anyone in the family: start or stop being told, only for themselves.
+          || (changed().hasOnly(['watchers'])
+            && d().watchers is list && d().watchers.size() <= 50
+            && d().watchers.toSet().difference(resource.data.watchers.toSet()).hasOnly([request.auth.uid])
+            && resource.data.watchers.toSet().difference(d().watchers.toSet()).hasOnly([request.auth.uid]))
+          // The elder, whoever started it, or an editor: the time.
+          || ((request.auth.uid == resource.data.elderUid || request.auth.uid == resource.data.startedBy || canEdit(fid))
+            && changed().hasOnly(['deadline']) && validDeadline())
+        );
+        allow delete: if isMember(fid)
+          && (request.auth.uid == resource.data.elderUid || request.auth.uid == resource.data.startedBy || canEdit(fid));
+      }
+
+      // Someone looking for a match ({pid} is their person id in the tree).
+      match /rishta/{pid} {
+        function d() { return request.resource.data; }
+        function isManager() { return request.auth.uid in get(/databases/$(database)/documents/families/$(fid)/rishta/$(pid)).data.managers; }
+        function validDetails() {
+          return shortText('education', 200) && shortText('work', 200) && shortText('city', 100)
+            && shortText('height', 20) && shortText('about', 1000) && shortText('lookingFor', 1000)
+            && shortText('contactName', 100) && shortText('contactPhone', 20) && d().hasPhoto is bool;
+        }
+        allow read: if isMember(fid);
+        // An editor, or the person themselves, starts it.
+        allow create: if isMember(fid)
+          && d().keys().hasOnly(['personId', 'managers', 'education', 'work', 'city', 'height', 'about',
+                                 'lookingFor', 'contactName', 'contactPhone', 'hasPhoto', 'startedBy',
+                                 'startedByName', 'updatedAt'])
+          && d().personId is int && string(d().personId) == pid
+          && d().startedBy == request.auth.uid
+          && d().managers is list && d().managers.size() <= 10 && request.auth.uid in d().managers
+          && (canEdit(fid) || get(memberDoc(fid)).data.personId == d().personId)
+          && shortText('startedByName', 100) && validDetails();
+        // Those arranging it, or an editor, change the details (not who manages it).
+        allow update: if isMember(fid) && (request.auth.uid in resource.data.managers || canEdit(fid))
+          && d().diff(resource.data).affectedKeys().hasOnly(['education', 'work', 'city', 'height', 'about',
+                                                            'lookingFor', 'contactName', 'contactPhone', 'hasPhoto', 'updatedAt'])
+          && validDetails();
+        allow delete: if isMember(fid) && (request.auth.uid in resource.data.managers || canEdit(fid));
+
+        match /photo/{photoId} {
+          allow read: if isMember(fid);
+          allow create, update: if isMember(fid) && (isManager() || canEdit(fid))
+            && request.resource.data.keys().hasOnly(['data', 'authorUid'])
+            && request.resource.data.authorUid == request.auth.uid
+            && request.resource.data.data is bytes && request.resource.data.data.size() <= 900000;
+          allow delete: if isMember(fid) && (isManager() || canEdit(fid));
+        }
+
+        // A relative's suggestion: seen only by them and those arranging the match.
+        match /suggestions/{sid} {
+          allow read: if isMember(fid) && (resource.data.authorUid == request.auth.uid || isManager());
+          allow create: if isMember(fid)
+            && exists(/databases/$(database)/documents/families/$(fid)/rishta/$(pid))
+            && request.resource.data.keys().hasOnly(['authorUid', 'authorName', 'name', 'about', 'phone',
+                                                     'howKnown', 'status', 'createdAt'])
+            && request.resource.data.authorUid == request.auth.uid
+            && request.resource.data.status == 'NEW'
+            && request.resource.data.name is string && request.resource.data.name.size() > 0
+            && request.resource.data.name.size() <= 100
+            && shortText('authorName', 100) && shortText('about', 1000) && shortText('phone', 20)
+            && shortText('howKnown', 200);
+          allow update: if isMember(fid) && isManager()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+            && request.resource.data.status in ['NEW', 'INTERESTED', 'NOT_SUITABLE'];
+          allow delete: if isMember(fid) && (resource.data.authorUid == request.auth.uid || isManager() || canEdit(fid));
         }
       }
 

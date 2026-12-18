@@ -37,5 +37,15 @@
                 <data android:scheme="vanshavali" />
             </intent-filter>
         </activity>
+        <!-- The "I'm fine" button on the daily check-in reminder. -->
+        <receiver android:name=".care.CareActionReceiver" android:exported="false" />
+        <!-- Biodata pictures shared on WhatsApp. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_files" />
+        </provider>
     </application>
 </manifest>

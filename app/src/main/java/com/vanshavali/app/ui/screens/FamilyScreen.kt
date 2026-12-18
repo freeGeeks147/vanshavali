@@ -30,6 +30,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
@@ -71,7 +73,14 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vanshavali.app.R
+import com.vanshavali.app.ui.CareViewModel
 import com.vanshavali.app.ui.FamilyViewModel
+import com.vanshavali.app.ui.RishtaViewModel
+import com.vanshavali.app.ui.components.ElderCheckInCard
+import com.vanshavali.app.ui.components.WatchedCareCard
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vanshavali.core.rishta.Rishta
+import com.vanshavali.core.rishta.RishtaEligibility
 import com.vanshavali.app.ui.Phones
 import com.vanshavali.app.ui.Share
 import com.vanshavali.app.ui.components.AddCard
@@ -118,8 +127,20 @@ fun FamilyScreen(
     onBackup: () -> Unit,
     onMembers: () -> Unit,
     bottomBar: @Composable () -> Unit = {},
+    careVm: CareViewModel = viewModel(),
+    rishtaVm: RishtaViewModel = viewModel(),
+    onCare: (Long) -> Unit = {},
+    onRishta: (Long, Boolean) -> Unit = { _, _ -> },
+    onRishtaList: () -> Unit = {},
 ) {
     val graph by vm.graph.collectAsStateWithLifecycle()
+    val myCheckIns by careVm.mine.collectAsStateWithLifecycle()
+    val watching by careVm.watching.collectAsStateWithLifecycle()
+    val cares by careVm.cares.collectAsStateWithLifecycle()
+    val careAvailable by careVm.available.collectAsStateWithLifecycle()
+    val now by careVm.now.collectAsStateWithLifecycle()
+    val rishtas by rishtaVm.profiles.collectAsStateWithLifecycle()
+    val rishtaAvailable by rishtaVm.available.collectAsStateWithLifecycle()
     val requests by vm.requests.collectAsStateWithLifecycle()
     val waiting by vm.waitingForApproval.collectAsStateWithLifecycle()
     // Each time the app is opened: has a family we asked to join answered?
@@ -176,6 +197,7 @@ fun FamilyScreen(
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more)) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.upcoming)) }, onClick = { menu = false; onUpcoming() })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.rishta_title)) }, onClick = { menu = false; onRishtaList() })
                             centerId?.let { id ->
                                 DropdownMenuItem(text = { Text(stringResource(R.string.full_tree)) }, onClick = { menu = false; onTree(id) })
                             }
@@ -214,8 +236,25 @@ fun FamilyScreen(
                 JoinRequestCard(r, onAccept = { vm.accept(r) }, onDecline = { vm.decline(r) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             }
             if (waiting) WaitingCard(onCancel = vm::cancelMyRequests, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            myCheckIns.forEach { care ->
+                ElderCheckInCard(
+                    care, now,
+                    onFine = { careVm.checkIn(care.personId, help = false) },
+                    onHelp = { careVm.checkIn(care.personId, help = true) },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+            watching.forEach { care ->
+                WatchedCareCard(
+                    care, now, phone = g[care.personId]?.phone?.takeIf { g[care.personId]?.isLiving == true },
+                    onOpen = { onCare(care.personId) },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
             val soon = upcoming.filter { ChronoUnit.DAYS.between(today, it.date) <= 7 }
             if (soon.isNotEmpty()) UpcomingBanner(soon.take(2), g, today, onClick = onUpcoming)
+            val looking = rishtas.count { g[it.personId] != null }
+            if (looking > 0) RishtaBanner(looking, onClick = onRishtaList)
             if (meId == null && !example) WhoAreYouCard(close.person, onYes = { vm.setMe(close.person.id) })
             if (centerId != meId && meId != null) {
                 Row(
@@ -240,14 +279,24 @@ fun FamilyScreen(
                 onAdd = { adding = it },
             )
             Spacer(Modifier.height(16.dp))
+            val p = close.person
+            val age = p.birthYear?.let { today.year - it }
+            val hasCare = cares.any { it.personId == p.id }
+            val showCare = careAvailable && p.isLiving && (hasCare || age == null || age >= 50)
+            val rishta = rishtas.firstOrNull { it.personId == p.id }
+            val canStartRishta = rishtaAvailable && (canEdit || p.id == meId) &&
+                Rishta.eligibility(g, p.id, today.year) == RishtaEligibility.OK
             PersonDetails(
-                person = close.person,
-                isMe = close.person.id == meId,
-                relation = relations[close.person.id],
+                person = p,
+                isMe = p.id == meId,
+                relation = relations[p.id],
                 canEdit = canEdit,
-                onEdit = { onEdit(close.person.id) },
-                onQr = { onQr(close.person.id) },
-                onTree = { onTree(close.person.id) },
+                onEdit = { onEdit(p.id) },
+                onQr = { onQr(p.id) },
+                onTree = { onTree(p.id) },
+                onCare = if (showCare) ({ onCare(p.id) }) else null,
+                onRishta = if (rishta != null || canStartRishta) ({ onRishta(p.id, rishta != null) }) else null,
+                rishtaStarted = rishta != null,
             )
             if (g.size < 6) HintCard()
             Spacer(Modifier.height(24.dp))
@@ -383,6 +432,9 @@ fun PersonDetails(
     onEdit: () -> Unit,
     onQr: () -> Unit,
     onTree: () -> Unit,
+    onCare: (() -> Unit)? = null,
+    onRishta: (() -> Unit)? = null,
+    rishtaStarted: Boolean = false,
 ) {
     val context = LocalContext.current
     Card(
@@ -428,6 +480,17 @@ fun PersonDetails(
                 FilledTonalButton(onClick = onTree) {
                     Icon(painterResource(R.drawable.ic_tree), null, Modifier.size(18.dp)); Spacer(Modifier.size(6.dp)); Text(stringResource(R.string.full_tree))
                 }
+                if (onCare != null) {
+                    FilledTonalButton(onClick = onCare) {
+                        Icon(Icons.Filled.Notifications, null, Modifier.size(18.dp)); Spacer(Modifier.size(6.dp)); Text(stringResource(R.string.checkin_title))
+                    }
+                }
+                if (onRishta != null) {
+                    FilledTonalButton(onClick = onRishta) {
+                        Icon(Icons.Filled.Favorite, null, Modifier.size(18.dp)); Spacer(Modifier.size(6.dp))
+                        Text(stringResource(if (rishtaStarted) R.string.rishta_biodata else R.string.rishta_looking))
+                    }
+                }
             }
         }
     }
@@ -459,6 +522,21 @@ private fun UpcomingBanner(events: List<FamilyEvent>, graph: FamilyGraph, today:
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun RishtaBanner(count: Int, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+    ) {
+        Text(
+            if (count == 1) stringResource(R.string.rishta_banner_one) else stringResource(R.string.rishta_banner_many, count),
+            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
