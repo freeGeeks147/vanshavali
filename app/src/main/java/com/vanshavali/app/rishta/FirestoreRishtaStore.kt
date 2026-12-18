@@ -133,9 +133,11 @@ class FirestoreRishtaStore(
         )
     }
 
-    private fun DocumentSnapshot.toSuggestion(): RishtaSuggestion? = RishtaSuggestion(
+    private fun DocumentSnapshot.toSuggestion(): RishtaSuggestion? {
+        val author = getString("authorUid") ?: return null
+        return RishtaSuggestion(
         id = id,
-        authorUid = getString("authorUid") ?: return null,
+        authorUid = author,
         authorName = getString("authorName").orEmpty(),
         name = getString("name").orEmpty(),
         about = getString("about").orEmpty(),
@@ -143,5 +145,6 @@ class FirestoreRishtaStore(
         howKnown = getString("howKnown").orEmpty(),
         status = SuggestionStatus.entries.firstOrNull { it.name == getString("status") } ?: SuggestionStatus.NEW,
         createdAt = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time ?: 0L,
-    )
+        )
+    }
 }
