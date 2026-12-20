@@ -116,7 +116,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                 store.post(PostKind.NEWS, authorName, text.trim(), photo = bytes)
                 onDone()
             } catch (e: Exception) {
-                _messages.tryEmit(getApplication<Application>().getString(R.string.err_photo, e.message ?: ""))
+                _messages.tryEmit(getApplication<Application>().getString(R.string.err_photo, ErrorText.of(getApplication<Application>(), e)))
             } finally {
                 posting.value = false
             }

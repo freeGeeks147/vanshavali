@@ -212,7 +212,9 @@ S = {
  "err_invite_not_found": ("No invite with that code", "इस कोड का कोई आमंत्रण नहीं मिला"),
  "err_invite_expired": ("This invite code has expired. Ask for a new one.", "इस आमंत्रण कोड की अवधि समाप्त हो गई। नया कोड माँगें।"),
  "err_permission": ("You don't have permission to do that in this family", "इस परिवार में आपको ऐसा करने की अनुमति नहीं है"),
- "err_cloud": ("Cloud error: %1$s", "क्लाउड त्रुटि: %1$s"),
+ "err_cloud": ("Could not save: %1$s", "सहेजा नहीं जा सका: %1$s"),
+ "err_reason_offline": ("No internet. Please try again.", "इंटरनेट नहीं है। कृपया फिर कोशिश करें।"),
+ "err_reason_other": ("Something went wrong. Please try again.", "कुछ गड़बड़ हुई। कृपया फिर कोशिश करें।"),
  # ---- Phase 1: daily use ----
  "today": ("Today", "आज"),
  "tomorrow": ("Tomorrow", "कल"),

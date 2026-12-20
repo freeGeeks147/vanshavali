@@ -185,7 +185,9 @@
     <string name="err_invite_not_found">No invite with that code</string>
     <string name="err_invite_expired">This invite code has expired. Ask for a new one.</string>
     <string name="err_permission">You don\'t have permission to do that in this family</string>
-    <string name="err_cloud">Cloud error: %1$s</string>
+    <string name="err_cloud">Could not save: %1$s</string>
+    <string name="err_reason_offline">No internet. Please try again.</string>
+    <string name="err_reason_other">Something went wrong. Please try again.</string>
     <string name="today">Today</string>
     <string name="tomorrow">Tomorrow</string>
     <string name="in_days">In %1$d days</string>

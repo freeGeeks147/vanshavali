@@ -85,7 +85,7 @@ class RishtaViewModel(app: Application) : AndroidViewModel(app) {
                 photos.remove(profile.personId)
                 onDone()
             } catch (e: Exception) {
-                say(R.string.err_photo, e.message ?: "")
+                say(R.string.err_photo, ErrorText.of(getApplication<Application>(), e))
             } finally {
                 saving.value = false
             }
@@ -141,7 +141,7 @@ class RishtaViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val photo = photoBytes(profile)
             runCatching { Biodata.share(context, graph, person, profile, photo) }
-                .onFailure { say(R.string.err_photo, it.message ?: "") }
+                .onFailure { say(R.string.err_photo, ErrorText.of(getApplication<Application>(), it)) }
         }
     }
 }

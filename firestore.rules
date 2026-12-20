@@ -69,6 +69,10 @@ service cloud.firestore {
         && shortText('kuldevta', 200) && shortText('notes', 5000)
         && d.updatedBy == request.auth.uid;
     }
+    function validPersonId() {
+      return !('personId' in request.resource.data) || request.resource.data.personId == null
+        || request.resource.data.personId is int;
+    }
     function validMarriage() {
       let d = request.resource.data;
       return d.keys().hasOnly(['partner1Id', 'partner2Id', 'marriageYear', 'marriageMonth', 'marriageDay',
@@ -109,6 +113,7 @@ service cloud.firestore {
         // valid invite code for the role in that code, or someone whose number was added to the tree.
         allow create: if signedIn() && uid == request.auth.uid
           && request.resource.data.keys().hasOnly(['role', 'name', 'invite', 'joinedAt', 'personId', 'how', 'addedBy'])
+          && shortText('name', 200) && validPersonId()
           && (
             (request.resource.data.role == 'owner'
               && getAfter(/databases/$(database)/documents/families/$(fid)).data.ownerUid == request.auth.uid)
@@ -129,7 +134,8 @@ service cloud.firestore {
           && getAfter(/databases/$(database)/documents/families/$(fid)/requests/$(uid)).data.status == 'accepted';
         // Members can change their own name and say which person in the tree they are.
         allow update: if signedIn() && uid == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'personId']);
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'personId'])
+          && shortText('name', 200) && validPersonId();
         // The owner can change other members between editor and viewer.
         allow update: if isOwner(fid) && uid != request.auth.uid
           && request.resource.data.role in ['editor', 'viewer']
@@ -173,7 +179,11 @@ service cloud.firestore {
             && d.text is string && d.text.size() <= 2000
             && d.authorName is string && d.authorName.size() <= 100
             && d.personIds is list && d.personIds.size() <= 10
-            && d.reactions == {} && d.commentCount == 0 && d.hasPhoto is bool;
+            && d.reactions == {} && d.commentCount == 0 && d.hasPhoto is bool
+            // Stamped with the server's time, so nobody can pin a post to the top with a future date.
+            && d.createdAt == request.time
+            && (!('relation' in d) || d.relation == null || (d.relation is string && d.relation.size() <= 20))
+            && (!('years' in d) || d.years == null || (d.years is int && d.years >= 0 && d.years <= 200));
         }
         allow read: if isMember(fid);
         allow create: if isMember(fid) && validPost();
@@ -197,6 +207,7 @@ service cloud.firestore {
             && request.resource.data.authorUid == request.auth.uid
             && request.resource.data.text is string && request.resource.data.text.size() > 0
             && request.resource.data.text.size() <= 1000
+            && request.resource.data.createdAt == request.time
             && shortText('authorName', 100);
           allow delete: if isMember(fid) && (resource.data.authorUid == request.auth.uid || isOwner(fid));
         }
@@ -259,6 +270,13 @@ service cloud.firestore {
             && shortText('height', 20) && shortText('about', 1000) && shortText('lookingFor', 1000)
             && shortText('contactName', 100) && shortText('contactPhone', 20) && d().hasPhoto is bool;
         }
+        // Only for a living adult (18 for a woman, 21 for a man, by birth year), as the app shows.
+        // Checked here too, so nobody can list a child by writing to the database directly.
+        function isAdult() {
+          let p = get(/databases/$(database)/documents/families/$(fid)/persons/$(pid)).data;
+          return p.isLiving == true && p.birthYear is int
+            && request.time.year() - p.birthYear >= (p.gender == 'FEMALE' ? 18 : 21);
+        }
         allow read: if isMember(fid);
         // An editor, or the person themselves, starts it.
         allow create: if isMember(fid)
@@ -269,7 +287,7 @@ service cloud.firestore {
           && d().startedBy == request.auth.uid
           && d().managers is list && d().managers.size() <= 10 && request.auth.uid in d().managers
           && (canEdit(fid) || get(memberDoc(fid)).data.personId == d().personId)
-          && shortText('startedByName', 100) && validDetails();
+          && shortText('startedByName', 100) && validDetails() && isAdult();
         // Those arranging it, or an editor, change the details (not who manages it).
         allow update: if isMember(fid) && (request.auth.uid in resource.data.managers || canEdit(fid))
           && d().diff(resource.data).affectedKeys().hasOnly(['education', 'work', 'city', 'height', 'about',

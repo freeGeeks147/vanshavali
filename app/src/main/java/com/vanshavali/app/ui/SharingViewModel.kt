@@ -68,7 +68,7 @@ class SharingViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 block()
             } catch (e: Exception) {
-                say(R.string.err_cloud, e.message ?: e.javaClass.simpleName)
+                say(R.string.err_cloud, ErrorText.of(getApplication<Application>(), e))
             } finally {
                 busy.value = false
             }
@@ -130,7 +130,7 @@ class SharingViewModel(app: Application) : AndroidViewModel(app) {
     private fun reportAuthError(e: Exception) = when (e) {
         is FirebaseAuthInvalidCredentialsException -> say(R.string.err_bad_code)
         is FirebaseTooManyRequestsException -> say(R.string.err_too_many)
-        else -> say(R.string.err_cloud, e.message ?: e.javaClass.simpleName)
+        else -> say(R.string.err_cloud, ErrorText.of(getApplication<Application>(), e))
     }
 
     fun changeNumber() { step.value = PhoneStep.EnterPhone }

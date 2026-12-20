@@ -100,7 +100,7 @@ class FamilyViewModel(app: Application) : AndroidViewModel(app) {
         settings.edit().putLong(VanshavaliApp.KEY_ME, personId ?: -1L).apply()
         phoneTreeMe.value = personId
         if (familyId != null) viewModelScope.launch {
-            try { cloud.setMyPersonId(familyId, personId) } catch (e: Exception) { say(R.string.err_cloud, e.message ?: "") }
+            try { cloud.setMyPersonId(familyId, personId) } catch (e: Exception) { say(R.string.err_cloud, ErrorText.of(getApplication<Application>(), e)) }
         }
         if (personId != null && announce) say(R.string.msg_me_set, graph.value?.get(personId)?.displayName ?: "")
     }
@@ -180,7 +180,7 @@ class FamilyViewModel(app: Application) : AndroidViewModel(app) {
             vanshavali.cloudErrors.collect { e ->
                 if (exampleMode.value) return@collect
                 val denied = e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
-                if (denied) say(R.string.err_permission) else say(R.string.err_cloud, e.message ?: "")
+                if (denied) say(R.string.err_permission) else say(R.string.err_cloud, ErrorText.of(getApplication<Application>(), e))
             }
         }
         // A different family: start again from the user.
@@ -224,7 +224,7 @@ class FamilyViewModel(app: Application) : AndroidViewModel(app) {
                 cloud.acceptRequest(familyId, request, myName())
                 say(R.string.msg_request_accepted, request.displayName)
             } catch (e: Exception) {
-                say(R.string.err_cloud, e.message ?: "")
+                say(R.string.err_cloud, ErrorText.of(getApplication<Application>(), e))
             }
         }
     }
@@ -237,7 +237,7 @@ class FamilyViewModel(app: Application) : AndroidViewModel(app) {
                 cloud.declineRequest(familyId, request, myName())
                 say(R.string.msg_request_declined, request.displayName)
             } catch (e: Exception) {
-                say(R.string.err_cloud, e.message ?: "")
+                say(R.string.err_cloud, ErrorText.of(getApplication<Application>(), e))
             }
         }
     }

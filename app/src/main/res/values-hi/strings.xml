@@ -185,7 +185,9 @@
     <string name="err_invite_not_found">इस कोड का कोई आमंत्रण नहीं मिला</string>
     <string name="err_invite_expired">इस आमंत्रण कोड की अवधि समाप्त हो गई। नया कोड माँगें।</string>
     <string name="err_permission">इस परिवार में आपको ऐसा करने की अनुमति नहीं है</string>
-    <string name="err_cloud">क्लाउड त्रुटि: %1$s</string>
+    <string name="err_cloud">सहेजा नहीं जा सका: %1$s</string>
+    <string name="err_reason_offline">इंटरनेट नहीं है। कृपया फिर कोशिश करें।</string>
+    <string name="err_reason_other">कुछ गड़बड़ हुई। कृपया फिर कोशिश करें।</string>
     <string name="today">आज</string>
     <string name="tomorrow">कल</string>
     <string name="in_days">%1$d दिन में</string>

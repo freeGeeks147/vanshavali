@@ -105,7 +105,15 @@ await check('second phone cannot overwrite it', assertFails(day(ravi, 'ravi')));
 
 // --- Daily check-in. Dadi (person 5) uses the app as a viewer.
 await env.withSecurityRulesDisabled(async (ctx) => {
-  await setDoc(doc(ctx.firestore(), `families/${F}/members/dadi`), { role: 'viewer', name: 'Dadi', personId: 5 });
+  const sdb = ctx.firestore();
+  await setDoc(doc(sdb, `families/${F}/members/dadi`), { role: 'viewer', name: 'Dadi', personId: 5 });
+  const y = new Date().getFullYear();
+  await setDoc(doc(sdb, `families/${F}/persons/5`), { givenName: 'Kamla', gender: 'FEMALE', birthYear: 1950, isLiving: true });
+  await setDoc(doc(sdb, `families/${F}/persons/7`), { givenName: 'Rohit', gender: 'MALE', birthYear: y - 28, isLiving: true });
+  await setDoc(doc(sdb, `families/${F}/persons/8`), { givenName: 'Pinki', gender: 'FEMALE', birthYear: y - 15, isLiving: true });
+  await setDoc(doc(sdb, `families/${F}/persons/9`), { givenName: 'Sonu', gender: 'MALE', birthYear: y - 20, isLiving: true });
+  await setDoc(doc(sdb, `families/${F}/persons/10`), { givenName: 'Seema', gender: 'FEMALE', birthYear: y - 19, isLiving: true });
+  await setDoc(doc(sdb, `families/${F}/persons/11`), { givenName: 'Ram', gender: 'MALE', birthYear: y - 40, isLiving: false });
 });
 const dadi = as('dadi');
 const care = (db, by, extra = {}) => setDoc(doc(db, `families/${F}/care/5`), { personId: 5, name: 'Kamla', elderUid: 'dadi', deadline: 660, watchers: [by, 'asha'], startedBy: by, startedByName: 'X', lastOk: null, lastHelp: null, createdAt: serverTimestamp(), ...extra });
@@ -155,6 +163,20 @@ await check('stranger cannot see the photo', assertFails(getDoc(doc(mohan, `fami
 await check('dadi (viewer) starts her own rishta', assertSucceeds(setDoc(doc(dadi, `families/${F}/rishta/5`), { personId: 5, managers: ['dadi'], hasPhoto: false, startedBy: 'dadi', startedByName: 'D', updatedAt: serverTimestamp() })));
 await check('viewer cannot stop it', assertFails(deleteDoc(doc(vinay, `families/${F}/rishta/7`))));
 await check('manager stops looking', assertSucceeds(deleteDoc(doc(ravi, `families/${F}/rishta/7`))));
+// Sending requests straight to the database, skipping the app's checks.
+const rishtaFor = (pid) => setDoc(doc(ravi, `families/${F}/rishta/${pid}`), { personId: pid, managers: ['ravi'], hasPhoto: false, startedBy: 'ravi', startedByName: 'R', updatedAt: serverTimestamp() });
+await check('no rishta for a 15-year-old girl', assertFails(rishtaFor(8)));
+await check('no rishta for a 20-year-old man', assertFails(rishtaFor(9)));
+await check('rishta for a 19-year-old woman', assertSucceeds(rishtaFor(10)));
+await check('no rishta for someone who has died', assertFails(rishtaFor(11)));
+await check('no rishta without a birth year', assertFails(rishtaFor(1)));
+await check('no rishta for a person not in the tree', assertFails(rishtaFor(99)));
+await check('no post dated in the future', assertFails(post(vinay, 'vinay', { createdAt: Timestamp.fromDate(new Date(Date.now() + 864e8)) })));
+await check('no huge text in a post field', assertFails(post(vinay, 'vinay', { relation: 'x'.repeat(5000) })));
+await check('no backdated comment', assertFails(setDoc(doc(collection(vinay, `families/${F}/feed/ravi-photo/comments`)), { authorUid: 'vinay', authorName: 'V', text: 'hi', createdAt: Timestamp.fromDate(new Date(2000, 1, 1)) })));
+await check('member cannot store a huge name', assertFails(updateDoc(doc(vinay, `families/${F}/members/vinay`), { name: 'x'.repeat(5000) })));
+await check('personId must be a number', assertFails(updateDoc(doc(vinay, `families/${F}/members/vinay`), { personId: 'abc' })));
+await check('member sets which person they are', assertSucceeds(updateDoc(doc(vinay, `families/${F}/members/vinay`), { personId: 1 })));
 
 // --- Shagun register: private to each user.
 const gift = (db, uid, extra = {}) => setDoc(doc(db, `users/${uid}/shagun/g1`), { way: 'RECEIVED', personName: 'Sharma ji', personId: null, amount: 2100, gift: '', occasion: "Riya's wedding", date: '2025-03-02', createdAt: serverTimestamp(), ...extra });
